@@ -17,6 +17,7 @@ Upstream base: patterniha/PattNG tag 2.4.4-P78, commit 79e2b783a692e8926a2060bfa
 | 12 | In-app update checker disabled: `AppConfig.UPDATE_CHECK_ENABLED = false`, `UpdateCheckerManager.checkForUpdate` refuses to run, drawer entry "Check for update" hidden; PattNG releases API URL removed | HAMIN users must never be offered PattNG APKs. Re-enable only with a HAMIN signed release channel. |
 | 13 | About → Privacy policy entry removed (`APP_PRIVACY_POLICY` → 2dust/v2rayNG `CR.md`) | Not an accurate HAMIN policy. `CR.md` file itself kept unchanged. |
 | 14 | Settings → Mode → "Click me for more help" (PattNG wiki) removed on phone and TV (`APP_WIKI_MODE`, `openModeHelp`) | Wiki is PattNG's; restore when HAMIN docs exist. Strings kept for later reuse. |
+| 15 | `.github/ISSUE_TEMPLATE/config.yml` recreated: `blank_issues_enabled: false`, no contact links | Keeps upstream's restriction (issues only through the template); the v2fly link was another project's. |
 | 4 | (after bootstrap run) Add `V2rayNG/gradle/verification-metadata.xml` | Pins every Gradle/Maven dependency by sha256. |
 
 Not changed (except items 5-10): app source, UI, app name, applicationId (com.patterniha.pattng / .fdroid), features, Aether submodule, any submodule pointer, upstream build scripts.
