@@ -1,25 +1,9 @@
-# PattNG
+# HAMIN-VPN (private baseline)
 
-v2rayNG fork for Iranians
+This repository is a private fork of **PattNG** (https://github.com/patterniha/PattNG), itself a fork of v2rayNG (https://github.com/2dust/v2rayNG).
 
-**تغییرات v2rayNG:**
+Upstream base: PattNG tag `2.4.4-P78`, commit `79e2b783a692e8926a2060bfa4e1dafcf11cbfba` (kept unchanged as branch and tag `upstream-2.4.4-P78`).
 
-* اضافه شدن cipherSuites و فینگرپرینت unsafe در تنظیمات و شیرلینک.
+Licence: GPL-3.0 (see `LICENSE`). Third-party components keep their own licences.
 
-* اضافه شدن هسته‌ی aether
-
-**تغییرات Xray-core:**
-
-* امکان اتصال به کانفیگ‌های غیر رمزنگاری شده برای آدرس‌های عمومی در VLESS و TROJAN
-
-## حمایت
-
-اگر کارهای بنده باعث دسترسی شما به اینترنت آزاد شده است ممنون میشم حمایتی هم از اینجانب انجام دهید
-
-`USDT (BEP20)`: 0x76a768B53Ca77B43086946315f0BDF21156bF424
-
-`USDT (TRC20)`: TU5gKvKqcXPn8itp1DouBCwcqGHMemBm8o
-
-`TON (TON)`: UQAc-mZB3y7uxWHKiMmq0ORZEYgycWDWZ4V1k73HsXvTJx-i
-
-@patterniha
+HAMIN changes are listed in `docs/hamin/HAMIN_CHANGES.md`.
