@@ -20,4 +20,5 @@ Upstream base: patterniha/PattNG tag 2.4.4-P78, commit 79e2b783a692e8926a2060bfa
 | 15 | `.github/ISSUE_TEMPLATE/config.yml` recreated: `blank_issues_enabled: false`, no contact links | Keeps upstream's restriction (issues only through the template); the v2fly link was another project's. |
 | 4 | (after bootstrap run) Add `V2rayNG/gradle/verification-metadata.xml` | Pins every Gradle/Maven dependency by sha256. |
 
-Not changed (except items 5-10): app source, UI, app name, applicationId (com.patterniha.pattng / .fdroid), features, Aether submodule, any submodule pointer, upstream build scripts.
+Not changed: app name (PattNG), applicationId (com.patterniha.pattng / .fdroid), translations other than removing the unused promotional strings in item 8, VPN/proxy features and protocols, Aether submodule, any submodule pointer, licences and attribution, upstream build scripts.
+App source and UI changed only by items 5, 7, 8, 11, 12, 13 and 14 (removal of donation/promotion, own Source/Feedback links, disabled update checker, removed privacy-policy and wiki links). Items 6, 9, 10 and 15 touch only README, store metadata and issue templates.

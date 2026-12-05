@@ -43,6 +43,9 @@ class CheckUpdateViewModel(application: Application) : BaseViewModel(application
                 if (result.hasUpdate) {
                     _updateResult.value = result
                     _showUpdateDialog.value = true
+                } else if (result.error != null) {
+                    // HAMIN: disabled checker; do not claim "already the latest version".
+                    toastError(R.string.toast_failure)
                 } else {
                     toastSuccess(R.string.update_already_latest_version)
                 }
