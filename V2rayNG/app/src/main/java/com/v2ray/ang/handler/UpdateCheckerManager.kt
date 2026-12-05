@@ -15,6 +15,9 @@ import kotlinx.coroutines.withContext
 
 object UpdateCheckerManager {
     suspend fun checkForUpdate(includePreRelease: Boolean = false): CheckUpdateResult = withContext(Dispatchers.IO) {
+        // HAMIN: update checking is disabled; never fetch or offer another project's releases.
+        check(AppConfig.UPDATE_CHECK_ENABLED) { "Update check is disabled in HAMIN builds" }
+
         val url = if (includePreRelease) {
             AppConfig.APP_API_URL
         } else {

@@ -159,12 +159,17 @@ object AppConfig {
     const val GITHUB_RAW_URL = "https://raw.githubusercontent.com"
     const val GITHUB_DOWNLOAD_URL = "$GITHUB_URL/%s/releases/latest/download"
     const val ANDROID_PACKAGE_NAME_LIST_URL = "$GITHUB_RAW_URL/2dust/androidpackagenamelist/master/proxy.txt"
-    const val APP_URL = "$GITHUB_URL/patterniha/PattNG"
-    const val APP_API_URL = "https://api.github.com/repos/patterniha/PattNG/releases"
+    /** HAMIN: source code and issue tracker of the private HAMIN-VPN repository. */
+    const val APP_URL = "$GITHUB_URL/hamidrezahasannezhad-rgb/Hamin-vpn"
     const val APP_ISSUES_URL = "$APP_URL/issues"
     const val AETHER_URL = "$GITHUB_URL/CluvexStudio/aether"
-    const val APP_WIKI_MODE = "$APP_URL/wiki/Mode"
-    const val APP_PRIVACY_POLICY = "$GITHUB_RAW_URL/2dust/v2rayNG/master/CR.md"
+
+    /**
+     * HAMIN: the in-app update checker is disabled. It used to read PattNG releases and offer
+     * them to HAMIN users. Re-enable only once HAMIN has its own signed, verified release channel.
+     */
+    const val UPDATE_CHECK_ENABLED = false
+    const val APP_API_URL = "https://api.github.com/repos/hamidrezahasannezhad-rgb/Hamin-vpn/releases"
 
     const val DELAY_TEST_URL = "https://www.gstatic.com/generate_204"
     const val DELAY_TEST_URL2 = "https://www.google.com/generate_204"

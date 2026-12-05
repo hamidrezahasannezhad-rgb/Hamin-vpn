@@ -28,8 +28,4 @@ class AboutViewModel(application: Application) : BaseViewModel(application) {
     fun openAetherCoreUrl(context: Context) {
         Utils.openUri(context, AppConfig.AETHER_URL)
     }
-
-    fun openPrivacyPolicyUrl(context: Context) {
-        Utils.openUri(context, AppConfig.APP_PRIVACY_POLICY)
-    }
 }

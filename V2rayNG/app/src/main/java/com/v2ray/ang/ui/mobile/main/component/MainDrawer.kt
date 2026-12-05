@@ -52,7 +52,7 @@ internal val primaryDrawerItems = listOf(
 
 internal val drawerItems = primaryDrawerItems + listOf(
     MainDestination.Logcat,
-    MainDestination.CheckUpdate,
+    // HAMIN: "Check for update" hidden while the update checker is disabled (AppConfig.UPDATE_CHECK_ENABLED).
     MainDestination.BackupRestore,
     MainDestination.About
 )

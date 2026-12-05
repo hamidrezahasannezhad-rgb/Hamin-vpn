@@ -27,7 +27,6 @@ import com.v2ray.ang.vm.SettingsViewModel
 internal fun TvSettingsRows.TvSettingsForm(
     viewModel: SettingsViewModel,
     systemVpnSettingsAvailable: Boolean,
-    onModeHelpClicked: () -> Unit,
     onSystemVpnSettingsClicked: () -> Unit
 ) {
     val aetherListenPort by viewModel.aetherListenPort.collectAsStateWithLifecycle()
@@ -578,10 +577,7 @@ internal fun TvSettingsRows.TvSettingsForm(
             selectedValue = mode,
             onSelected = { mode = it }
         )
-        MenuRow(
-            title = stringResource(R.string.title_mode_help),
-            onClick = onModeHelpClicked
-        )
+        // HAMIN: PattNG wiki "Mode" help link removed until HAMIN documentation exists.
         SwitchRow(
             title = stringResource(R.string.title_root_mode_enabled),
             summary = stringResource(R.string.summary_root_mode_enabled),

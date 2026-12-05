@@ -14,7 +14,6 @@ import com.v2ray.ang.handler.SettingsChangeManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.root.RootManager
 import com.v2ray.ang.util.LogUtil
-import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -56,10 +55,6 @@ class SettingsViewModel(application: Application) : BaseViewModel(application) {
         } catch (error: SecurityException) {
             reportSystemVpnSettingsFailure(error)
         }
-    }
-
-    fun openModeHelp(context: Context) {
-        Utils.openUri(context, AppConfig.APP_WIKI_MODE)
     }
 
     private fun reportSystemVpnSettingsFailure(error: RuntimeException) {
