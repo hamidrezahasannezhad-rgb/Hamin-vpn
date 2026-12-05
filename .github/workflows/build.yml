@@ -1,14 +1,21 @@
 name: Build APK
 
 on:
+  # HAMIN: automatic triggers removed (downloads prebuilt AAR). Original block kept below as comment.
   workflow_dispatch:
     inputs:
       release_tag:
         required: false
         type: string
-  push:
-    branches:
-      - master
+#on:
+#  workflow_dispatch:
+#    inputs:
+#      release_tag:
+#        required: false
+#        type: string
+#  push:
+#    branches:
+#      - master
 
 permissions:
   contents: write

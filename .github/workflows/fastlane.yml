@@ -1,11 +1,14 @@
 name: Validate Fastlane metadata
 
 on:
+  # HAMIN: automatic triggers removed. Original block kept below as comment.
   workflow_dispatch:
-  push:
-      branches: [ "master" ]
-  pull_request:
-      branches: [ "master" ]
+#on:
+#  workflow_dispatch:
+#  push:
+#      branches: [ "master" ]
+#  pull_request:
+#      branches: [ "master" ]
 
 jobs:
   go:

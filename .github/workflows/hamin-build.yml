@@ -1,0 +1,295 @@
+# HAMIN-VPN reproducible baseline build (private repo, manual trigger only).
+# Job 1 builds libv2ray.aar from pinned source (patched Xray). Job 2 builds PattNG APKs with THAT AAR,
+# runs the unit tests against it, signs with a ephemeral TEST key generated inside the run (no repo secrets), and records checksums.
+# Nothing is published: no release, no GPG signing, artifacts stay inside this private repo.
+name: HAMIN baseline build
+
+on:
+  workflow_dispatch:
+    inputs:
+      gradle_mode:
+        description: "strict = enforce gradle/verification-metadata.xml; bootstrap = generate it (one-time)"
+        required: true
+        default: strict
+        type: choice
+        options: [strict, bootstrap]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hamin-build
+  cancel-in-progress: false
+
+env:
+  GOTOOLCHAIN: local
+  GOFLAGS: -mod=readonly
+  GOSUMDB: sum.golang.org
+
+jobs:
+  xray-aar:
+    name: Build patched Xray AAR from source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      aar_sha256: ${{ steps.aar.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { submodules: recursive, fetch-depth: 0 }
+
+      - name: Verify source pins
+        run: bash ci/check-pins.sh
+
+      - name: Install Go (exact, hash-checked)
+        run: |
+          source ci/pins.env
+          bash ci/install-go.sh "$GO_XRAY_VERSION" "$GO_XRAY_SHA256" "$RUNNER_TEMP/go"
+          echo "$RUNNER_TEMP/go/go/bin" >> "$GITHUB_PATH"
+          echo "$HOME/go/bin" >> "$GITHUB_PATH"
+
+      - name: Verify Go modules (no tidy, read-only)
+        working-directory: AndroidLibXrayLite
+        run: |
+          source ../ci/pins.env
+          go mod verify
+          got="$(go list -m github.com/xtls/xray-core)"
+          echo "xray module: $got"
+          [ "$got" = "$XRAY_MODULE_EXPECTED" ] || { echo "::error::Xray is not the pinned patched core"; exit 1; }
+          git diff --exit-code go.mod go.sum
+
+      - name: Install gomobile/gobind (pinned)
+        run: |
+          source ci/pins.env
+          go install golang.org/x/mobile/cmd/gomobile@"$GOMOBILE_VERSION"
+          go install golang.org/x/mobile/cmd/gobind@"$GOMOBILE_VERSION"
+          go version -m "$(command -v gomobile)" | head -5
+
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          log-accepted-android-sdk-licenses: false
+          cmdline-tools-version: '14742923'
+          packages: 'platforms;android-37.0 build-tools;37.0.0 platform-tools'
+
+      - name: Install NDK (pinned)
+        run: |
+          source ci/pins.env
+          echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=0 --install "ndk;$NDK_XRAY"
+          grep -q "Pkg.Revision = $NDK_XRAY" "$ANDROID_HOME/ndk/$NDK_XRAY/source.properties"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_XRAY" >> "$GITHUB_ENV"
+
+      - name: Fetch geo data (fixed URLs + sha256)
+        working-directory: AndroidLibXrayLite
+        run: bash ../ci/fetch-geo.sh assets
+
+      - name: Go unit tests against the patched core
+        working-directory: AndroidLibXrayLite
+        run: go test -v ./... 2>&1 | tee "$RUNNER_TEMP/go-test.log"
+
+      - name: gomobile bind
+        working-directory: AndroidLibXrayLite
+        run: |
+          gomobile init
+          gomobile bind -v -androidapi 29 -trimpath -ldflags='-s -w -buildid= -checklinkname=0' -o libv2ray.aar ./ 2>&1 | tee "$RUNNER_TEMP/gomobile-bind.log"
+          git diff --exit-code go.mod go.sum
+
+      - name: Inspect AAR (ABIs, geo hashes, module info)
+        id: aar
+        working-directory: AndroidLibXrayLite
+        run: |
+          set -euo pipefail
+          mkdir -p x && cd x && unzip -q ../libv2ray.aar
+          for abi in armeabi-v7a arm64-v8a x86 x86_64; do test -f jni/$abi/libgojni.so || { echo "::error::missing $abi"; exit 1; }; done
+          while read -r sum name url; do echo "$sum  assets/$name" | sha256sum -c -; done < ../../ci/geo.sha256
+          go version -m jni/arm64-v8a/libgojni.so | tee "$RUNNER_TEMP/aar-modinfo.txt" || true
+          cd ..
+          sha256sum libv2ray.aar | tee "$RUNNER_TEMP/aar.sha256"
+          (cd x && sha256sum jni/*/libgojni.so) | tee -a "$RUNNER_TEMP/aar.sha256"
+          echo "sha256=$(sha256sum libv2ray.aar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          cp libv2ray.aar "$RUNNER_TEMP/"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: libv2ray-aar
+          retention-days: 30
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/libv2ray.aar
+            ${{ runner.temp }}/aar.sha256
+            ${{ runner.temp }}/aar-modinfo.txt
+            ${{ runner.temp }}/go-test.log
+            ${{ runner.temp }}/gomobile-bind.log
+
+  apk:
+    name: Build and test APK with the source-built AAR
+    needs: xray-aar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { submodules: recursive, fetch-depth: 0 }
+
+      - name: Verify source pins
+        run: bash ci/check-pins.sh
+
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          log-accepted-android-sdk-licenses: false
+          cmdline-tools-version: '14742923'
+          packages: 'platforms;android-37.1 build-tools;37.0.0 platform-tools'
+
+      - name: Install NDK (upstream pin, as PattNG CI)
+        run: |
+          source ci/pins.env
+          echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=0 --install "ndk;$NDK_APP"
+          grep -q "Pkg.Revision = $NDK_APP" "$ANDROID_HOME/ndk/$NDK_APP/source.properties"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_APP" >> "$GITHUB_ENV"
+          sed -i '10i\
+          \
+              ndkVersion = "'"$NDK_APP"'"' V2rayNG/app/build.gradle.kts
+
+      - name: Build hev-socks5-tunnel (source)
+        run: bash compile-hevtun.sh
+
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master @ 2026-12-05
+        with:
+          toolchain: '1.100.1'
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Build Aether core (source, cargo --locked; Aether untouched)
+        run: rustc --version && bash compile-aether.sh
+
+      - name: Install Go for Psiphon/lyrebird (exact, hash-checked)
+        run: |
+          source ci/pins.env
+          bash ci/install-go.sh "$GO_AUX_VERSION" "$GO_AUX_SHA256" "$RUNNER_TEMP/goaux"
+          echo "$RUNNER_TEMP/goaux/go/bin" >> "$GITHUB_PATH"
+
+      - name: Build Psiphon client (fail if pinned commit is gone)
+        run: |
+          set -o pipefail
+          bash compile-psiphon.sh 2>&1 | tee "$RUNNER_TEMP/psiphon.log"
+          if grep -q "pinned commit is gone" "$RUNNER_TEMP/psiphon.log"; then echo "::error::Psiphon pinned commit unavailable"; exit 1; fi
+
+      - name: Build lyrebird (fail if pinned commit is gone)
+        run: |
+          set -o pipefail
+          bash compile-pt.sh 2>&1 | tee "$RUNNER_TEMP/pt.log"
+          if grep -q "pinned commit is gone" "$RUNNER_TEMP/pt.log"; then echo "::error::lyrebird pinned commit unavailable"; exit 1; fi
+          if grep -q "taking the go module proxy" "$RUNNER_TEMP/pt.log"; then echo "::warning::lyrebird taken from Go proxy at the same pinned version"; fi
+
+      - name: Stage native libraries
+        run: |
+          cp -r libs V2rayNG/app
+          cp -r libs-aether/. V2rayNG/app/libs/
+          cp -r libs-psiphon/. V2rayNG/app/libs/
+          cp -r libs-pt/. V2rayNG/app/libs/
+
+      - name: Fetch Psiphon server list (signature-checked, time-variant)
+        run: bash fetch-psiphon-servers.sh
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: { name: libv2ray-aar, path: aar-in }
+
+      - name: Place source-built AAR (no other AAR allowed)
+        run: |
+          set -euo pipefail
+          got=$(sha256sum aar-in/libv2ray.aar | cut -d' ' -f1)
+          [ "$got" = "${{ needs.xray-aar.outputs.aar_sha256 }}" ] || { echo "::error::AAR hash mismatch"; exit 1; }
+          if ls V2rayNG/app/libs/*.aar 2>/dev/null; then echo "::error::unexpected prebuilt AAR present"; exit 1; fi
+          cp aar-in/libv2ray.aar V2rayNG/app/libs/libv2ray.aar
+          echo "AAR in use: $got"
+
+      - name: Install JDK 21 (exact, hash-checked)
+        run: bash ci/install-jdk.sh
+
+      - name: Generate ephemeral TEST signing key (never stored, never printed)
+        run: |
+          set -euo pipefail
+          pw=$(openssl rand -hex 24)
+          echo "::add-mask::$pw"
+          keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$RUNNER_TEMP/test.p12" \
+            -alias hamintest -keyalg RSA -keysize 3072 -validity 30 \
+            -dname "CN=HAMIN TEST ONLY" -storepass "$pw" -keypass "$pw" >/dev/null 2>&1
+          echo "KS_PASS=$pw" >> "$GITHUB_ENV"
+          keytool -list -v -keystore "$RUNNER_TEMP/test.p12" -storepass "$pw" | grep -E "SHA256:" | head -1 | tee "$RUNNER_TEMP/test-cert-sha256.txt"
+
+      - name: Gradle verification metadata (bootstrap mode only)
+        if: inputs.gradle_mode == 'bootstrap'
+        working-directory: V2rayNG
+        run: |
+          echo "sdk.dir=${ANDROID_HOME}" > local.properties
+          chmod 755 gradlew
+          ./gradlew --no-daemon --write-verification-metadata sha256 help :app:testPlaystoreDebugUnitTest assembleRelease -x lint
+          
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: inputs.gradle_mode == 'bootstrap'
+        with:
+          name: gradle-verification-metadata
+          path: V2rayNG/gradle/verification-metadata.xml
+          if-no-files-found: error
+
+      - name: Unit tests + build (strict dependency verification)
+        if: inputs.gradle_mode == 'strict'
+        working-directory: V2rayNG
+        run: |
+          set -euo pipefail
+          test -f gradle/verification-metadata.xml || { echo "::error::gradle/verification-metadata.xml missing; run bootstrap first"; exit 1; }
+          echo "sdk.dir=${ANDROID_HOME}" > local.properties
+          chmod 755 gradlew
+          ./gradlew --no-daemon --dependency-verification strict :app:testPlaystoreDebugUnitTest :app:testFdroidDebugUnitTest
+          ./gradlew --no-daemon --dependency-verification strict licenseFdroidReleaseReport
+          ./gradlew --no-daemon --dependency-verification strict assembleRelease \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/test.p12" \
+            -Pandroid.injected.signing.store.password="$KS_PASS" \
+            -Pandroid.injected.signing.key.alias=hamintest \
+            -Pandroid.injected.signing.key.password="$KS_PASS"
+
+      - name: Check native libraries, ABIs, and that the APK carries the source-built Xray
+        if: inputs.gradle_mode == 'strict'
+        run: |
+          set -euo pipefail
+          status=0
+          mkdir -p aarx && (cd aarx && unzip -q ../aar-in/libv2ray.aar)
+          for apk in V2rayNG/app/build/outputs/apk/*/release/*.apk; do
+            entries=$(unzip -Z1 "$apk" | grep '^lib/' || true)
+            echo "$(basename "$apk"):"; echo "$entries" | sed 's/^/  /'
+            for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+              echo "$entries" | grep -q "^lib/$abi/" || continue
+              a=$(unzip -p "$apk" lib/$abi/libgojni.so | sha256sum | cut -d' ' -f1)
+              b=$(sha256sum aarx/jni/$abi/libgojni.so | cut -d' ' -f1)
+              [ "$a" = "$b" ] || { echo "::error::$(basename "$apk") $abi libgojni.so is not the source-built one"; status=1; }
+              [ "$abi" = x86 ] && continue
+              for lib in libaether.so libpsiphon-tunnel-core.so liblyrebird.so; do
+                echo "$entries" | grep -qx "lib/$abi/$lib" || { echo "::error::$(basename "$apk") lacks lib/$abi/$lib"; status=1; }
+              done
+            done
+          done
+          exit $status
+
+      - name: Checksums and build manifest
+        if: inputs.gradle_mode == 'strict'
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/out"; mkdir -p "$out"
+          cp V2rayNG/app/build/outputs/apk/*/release/*.apk "$out/"
+          (cd "$out" && sha256sum *.apk > SHA256SUMS)
+          {
+            echo "repo_commit=$GITHUB_SHA"
+            cat ci/pins.env | grep -v '^#'
+            echo "aar_sha256=${{ needs.xray-aar.outputs.aar_sha256 }}"
+            echo "aether_commit=$(git -C aether rev-parse HEAD)"
+            echo "hev_commit=$(git -C hev-socks5-tunnel rev-parse HEAD)"
+            echo "rustc=$(rustc --version)"
+            echo "java=$(java -version 2>&1 | head -1)"
+            echo "psiphon_servers_sha256=$(sha256sum V2rayNG/app/src/main/assets/*psiphon* 2>/dev/null | cut -c1-64 | tr '\n' ' ')"
+            echo "signing=EPHEMERAL TEST KEY, $(cat $RUNNER_TEMP/test-cert-sha256.txt) (not for distribution)"
+          } > "$out/BUILD_MANIFEST.txt"
+          cat "$out/SHA256SUMS" "$out/BUILD_MANIFEST.txt"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: inputs.gradle_mode == 'strict'
+        with:
+          name: hamin-baseline-apks
+          retention-days: 14
+          if-no-files-found: error
+          path: ${{ runner.temp }}/out/
