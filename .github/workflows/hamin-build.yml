@@ -1,4 +1,4 @@
-# HAMIN-VPN reproducible baseline build (private repo, manual trigger only).
+# HAMIN-VPN pinned baseline build (private repo, manual trigger only). Not fully reproducible: see docs/hamin/HAMIN_CHANGES.md item 18.
 # Job 1 builds libv2ray.aar from pinned source (patched Xray). Job 2 builds PattNG APKs with THAT AAR,
 # runs the unit tests against it, signs with a ephemeral TEST key generated inside the run (no repo secrets), and records checksums.
 # Nothing is published: no release, no GPG signing, artifacts stay inside this private repo.
@@ -136,7 +136,7 @@ jobs:
         with:
           log-accepted-android-sdk-licenses: false
           cmdline-tools-version: '14742923'
-          packages: 'platforms;android-37.1 build-tools;37.0.0 platform-tools'
+          packages: 'platforms;android-37.1 build-tools;37.0.0 build-tools;36.0.0 platform-tools'
 
       - name: Install NDK (upstream pin, as PattNG CI)
         run: |
@@ -151,7 +151,7 @@ jobs:
       - name: Build hev-socks5-tunnel (source)
         run: bash compile-hevtun.sh
 
-      - name: Install Rust (pinned rustup-init sha256 + exact toolchain)
+      - name: Install Rust (pinned rustup-init sha256, signed + hash-pinned channel manifest)
         run: bash ci/install-rust.sh
 
       - name: Build Aether core (source, cargo --locked; Aether untouched)
@@ -169,12 +169,13 @@ jobs:
           bash compile-psiphon.sh 2>&1 | tee "$RUNNER_TEMP/psiphon.log"
           if grep -q "pinned commit is gone" "$RUNNER_TEMP/psiphon.log"; then echo "::error::Psiphon pinned commit unavailable"; exit 1; fi
 
-      - name: Verify lyrebird source is reachable at the pinned commit (no fallback allowed)
-        run: bash ci/check-lyrebird-source.sh
+      - name: Fetch and verify lyrebird source (exact commit + file sha256; stops before compilation)
+        run: bash ci/prepare-lyrebird.sh
 
-      - name: Build lyrebird (hard failure on any fallback)
+      - name: Build lyrebird from the verified local mirror only (proxy fallback blocked)
         run: |
           set -o pipefail
+          source "$LYREBIRD_ENV"
           bash compile-pt.sh 2>&1 | tee "$RUNNER_TEMP/pt.log"
           if grep -q "pinned commit is gone" "$RUNNER_TEMP/pt.log"; then echo "::error::lyrebird pinned commit unavailable"; exit 1; fi
           if grep -q "taking the go module proxy" "$RUNNER_TEMP/pt.log"; then echo "::error::lyrebird fallback to unverified proxy.golang.org source; stopping"; rm -rf libs-pt; exit 1; fi
@@ -318,7 +319,7 @@ jobs:
         with:
           log-accepted-android-sdk-licenses: false
           cmdline-tools-version: '14742923'
-          packages: 'platforms;android-37.1 build-tools;37.0.0 platform-tools'
+          packages: 'platforms;android-37.1 build-tools;37.0.0 build-tools;36.0.0 platform-tools'
 
       - name: Install JDK 21 (exact, hash-checked)
         run: bash ci/install-jdk.sh

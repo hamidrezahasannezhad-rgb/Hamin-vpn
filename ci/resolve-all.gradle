@@ -1,16 +1,53 @@
 // resolve-all.gradle: init script for the dependency-verification bootstrap ONLY.
-// Resolves every resolvable configuration (plugins, compile/runtime, test, kapt/ksp, aapt2, lint)
-// without running any compile, packaging or signing task, so no APK is produced.
+// Resolves every resolvable configuration of every project, plus the build tools AGP fetches at
+// execution time through detached configurations, without running any compile, packaging or
+// signing task, so no APK/AAR is produced. Any resolution failure fails the run: nothing is lenient.
+//
+// Execution-time tools (investigated in AGP 9.5.2 jars):
+//  - AAPT2: AGP resolves com.android.tools.build:aapt2:<agp>-<aapt2Version>:<os> in a detached
+//    configuration (aapt2_version.properties: aapt2Version=16666295). Resolved here explicitly.
+//  - R8: bundled inside com.android.tools.build:builder:9.5.2 (r8-version.properties 9.5.29); AGP
+//    fetches com.android.tools:r8 from Maven only when android.r8.version override is set, which this
+//    project does not set. builder is already covered, so no separate R8 entry is needed.
+//
+// Excluded configurations: none. Excluded components: only this build's own projects (step 2 below). If one must be excluded later, list it in EXCLUDED with a reason.
+def EXCLUDED = [:]                       // "projectPath:configurationName" -> reason
+def AAPT2 = "com.android.tools.build:aapt2:9.5.2-16666295:linux"
+
 allprojects {
     tasks.register("haminResolveAll") {
         doLast {
-            project.buildscript.configurations.each { it.resolve() }
-            project.configurations.findAll { it.canBeResolved }.each { c ->
+            def failures = []
+            def resolveOne = { String label, Configuration c ->
+                if (EXCLUDED.containsKey(label)) { logger.lifecycle("haminResolveAll: excluded $label (${EXCLUDED[label]})"); return }
                 try {
-                    c.incoming.artifactView { lenient(true) }.files.files
-                } catch (Exception e) {
-                    logger.warn("haminResolveAll: skipped ${project.path}:${c.name}: ${e.message}")
+                    // 1. the whole graph must resolve: any unresolved dependency is a hard failure
+                    def unresolved = c.incoming.resolutionResult.allDependencies.findAll { it instanceof UnresolvedDependencyResult }
+                    if (!unresolved.isEmpty()) {
+                        throw new GradleException("unresolved: " + unresolved.collect { "${it.attempted} (${it.failure?.message})" }.join("; "))
+                    }
+                    // 2. download and verify every external artifact (non-lenient: any failure throws).
+                    // Only this build's own projects are filtered out: they are built locally from this
+                    // repository, nothing is downloaded for them, and selecting their artifacts outside
+                    // AGP's own artifact views is ambiguous (test classpaths that reference :app itself).
+                    c.incoming.artifactView {
+                        lenient(false)
+                        componentFilter { id -> !(id instanceof ProjectComponentIdentifier) }
+                    }.artifacts.artifactFiles.files
+                    logger.lifecycle("haminResolveAll: OK $label")
+                } catch (Throwable e) {
+                    def msgs = []; def t = e
+                    while (t != null && msgs.size() < 6) { msgs << t.message; t = t.cause }
+                    failures << "$label: ${msgs.join(' <- ')}"
                 }
+            }
+            project.buildscript.configurations.each { resolveOne("${project.path}:buildscript:${it.name}", it) }
+            project.configurations.findAll { it.canBeResolved }.each { resolveOne("${project.path}:${it.name}", it) }
+            if (project == project.rootProject) {
+                resolveOne("detached:aapt2", project.configurations.detachedConfiguration(project.dependencies.create(AAPT2)))
+            }
+            if (!failures.isEmpty()) {
+                throw new GradleException("haminResolveAll: unresolved configurations:\n  " + failures.join("\n  "))
             }
         }
     }
