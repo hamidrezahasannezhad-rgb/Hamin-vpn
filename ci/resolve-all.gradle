@@ -1,0 +1,17 @@
+// resolve-all.gradle: init script for the dependency-verification bootstrap ONLY.
+// Resolves every resolvable configuration (plugins, compile/runtime, test, kapt/ksp, aapt2, lint)
+// without running any compile, packaging or signing task, so no APK is produced.
+allprojects {
+    tasks.register("haminResolveAll") {
+        doLast {
+            project.buildscript.configurations.each { it.resolve() }
+            project.configurations.findAll { it.canBeResolved }.each { c ->
+                try {
+                    c.incoming.artifactView { lenient(true) }.files.files
+                } catch (Exception e) {
+                    logger.warn("haminResolveAll: skipped ${project.path}:${c.name}: ${e.message}")
+                }
+            }
+        }
+    }
+}

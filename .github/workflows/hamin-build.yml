@@ -29,6 +29,7 @@ env:
 jobs:
   xray-aar:
     name: Build patched Xray AAR from source
+    if: inputs.gradle_mode == 'strict'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
@@ -150,10 +151,8 @@ jobs:
       - name: Build hev-socks5-tunnel (source)
         run: bash compile-hevtun.sh
 
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master @ 2026-12-05
-        with:
-          toolchain: '1.100.1'
-          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - name: Install Rust (pinned rustup-init sha256 + exact toolchain)
+        run: bash ci/install-rust.sh
 
       - name: Build Aether core (source, cargo --locked; Aether untouched)
         run: rustc --version && bash compile-aether.sh
@@ -170,12 +169,15 @@ jobs:
           bash compile-psiphon.sh 2>&1 | tee "$RUNNER_TEMP/psiphon.log"
           if grep -q "pinned commit is gone" "$RUNNER_TEMP/psiphon.log"; then echo "::error::Psiphon pinned commit unavailable"; exit 1; fi
 
-      - name: Build lyrebird (fail if pinned commit is gone)
+      - name: Verify lyrebird source is reachable at the pinned commit (no fallback allowed)
+        run: bash ci/check-lyrebird-source.sh
+
+      - name: Build lyrebird (hard failure on any fallback)
         run: |
           set -o pipefail
           bash compile-pt.sh 2>&1 | tee "$RUNNER_TEMP/pt.log"
           if grep -q "pinned commit is gone" "$RUNNER_TEMP/pt.log"; then echo "::error::lyrebird pinned commit unavailable"; exit 1; fi
-          if grep -q "taking the go module proxy" "$RUNNER_TEMP/pt.log"; then echo "::warning::lyrebird taken from Go proxy at the same pinned version"; fi
+          if grep -q "taking the go module proxy" "$RUNNER_TEMP/pt.log"; then echo "::error::lyrebird fallback to unverified proxy.golang.org source; stopping"; rm -rf libs-pt; exit 1; fi
 
       - name: Stage native libraries
         run: |
@@ -185,7 +187,16 @@ jobs:
           cp -r libs-pt/. V2rayNG/app/libs/
 
       - name: Fetch Psiphon server list (signature-checked, time-variant)
-        run: bash fetch-psiphon-servers.sh
+        run: |
+          set -euo pipefail
+          bash fetch-psiphon-servers.sh
+          a=V2rayNG/app/src/main/assets
+          {
+            echo "psiphon_servers_fetched_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "psiphon_servers_published_stamp=$(cat $a/psiphon_servers.stamp)"
+            echo "psiphon_servers_sha256=$(sha256sum $a/psiphon_servers.dat | cut -d' ' -f1)"
+            echo "psiphon_servers_bytes=$(stat -c %s $a/psiphon_servers.dat)"
+          } | tee "$RUNNER_TEMP/psiphon-servers.txt"
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: { name: libv2ray-aar, path: aar-in }
@@ -212,21 +223,6 @@ jobs:
             -dname "CN=HAMIN TEST ONLY" -storepass "$pw" -keypass "$pw" >/dev/null 2>&1
           echo "KS_PASS=$pw" >> "$GITHUB_ENV"
           keytool -list -v -keystore "$RUNNER_TEMP/test.p12" -storepass "$pw" | grep -E "SHA256:" | head -1 | tee "$RUNNER_TEMP/test-cert-sha256.txt"
-
-      - name: Gradle verification metadata (bootstrap mode only)
-        if: inputs.gradle_mode == 'bootstrap'
-        working-directory: V2rayNG
-        run: |
-          echo "sdk.dir=${ANDROID_HOME}" > local.properties
-          chmod 755 gradlew
-          ./gradlew --no-daemon --write-verification-metadata sha256 help :app:testPlaystoreDebugUnitTest assembleRelease -x lint
-          
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: inputs.gradle_mode == 'bootstrap'
-        with:
-          name: gradle-verification-metadata
-          path: V2rayNG/gradle/verification-metadata.xml
-          if-no-files-found: error
 
       - name: Unit tests + build (strict dependency verification)
         if: inputs.gradle_mode == 'strict'
@@ -266,6 +262,17 @@ jobs:
           done
           exit $status
 
+      - name: Record runner image and tool versions (image is not pinnable)
+        if: inputs.gradle_mode == 'strict'
+        run: |
+          {
+            echo "runner_image_os=${ImageOS:-unknown}"
+            echo "runner_image_version=${ImageVersion:-unknown}"
+            echo "kernel=$(uname -r)"
+            grep PRETTY_NAME /etc/os-release
+            echo "git=$(git --version)"; echo "python=$(python3 --version)"; echo "curl=$(curl --version | head -1)"
+          } | tee "$RUNNER_TEMP/runner-env.txt"
+
       - name: Checksums and build manifest
         if: inputs.gradle_mode == 'strict'
         run: |
@@ -281,7 +288,8 @@ jobs:
             echo "hev_commit=$(git -C hev-socks5-tunnel rev-parse HEAD)"
             echo "rustc=$(rustc --version)"
             echo "java=$(java -version 2>&1 | head -1)"
-            echo "psiphon_servers_sha256=$(sha256sum V2rayNG/app/src/main/assets/*psiphon* 2>/dev/null | cut -c1-64 | tr '\n' ' ')"
+            cat "$RUNNER_TEMP/psiphon-servers.txt"
+            cat "$RUNNER_TEMP/runner-env.txt"
             echo "signing=EPHEMERAL TEST KEY, $(cat $RUNNER_TEMP/test-cert-sha256.txt) (not for distribution)"
           } > "$out/BUILD_MANIFEST.txt"
           cat "$out/SHA256SUMS" "$out/BUILD_MANIFEST.txt"
@@ -293,3 +301,50 @@ jobs:
           retention-days: 14
           if-no-files-found: error
           path: ${{ runner.temp }}/out/
+
+  gradle-bootstrap:
+    name: Gradle dependency-verification bootstrap (metadata only, no APK)
+    if: inputs.gradle_mode == 'bootstrap'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { submodules: recursive, fetch-depth: 0 }
+
+      - name: Verify source pins
+        run: bash ci/check-pins.sh
+
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          log-accepted-android-sdk-licenses: false
+          cmdline-tools-version: '14742923'
+          packages: 'platforms;android-37.1 build-tools;37.0.0 platform-tools'
+
+      - name: Install JDK 21 (exact, hash-checked)
+        run: bash ci/install-jdk.sh
+
+      - name: Resolve all dependencies and write verification metadata (no compile, no packaging)
+        working-directory: V2rayNG
+        run: |
+          set -euo pipefail
+          echo "sdk.dir=${ANDROID_HOME}" > local.properties
+          chmod 755 gradlew
+          ./gradlew --no-daemon --no-configuration-cache --write-verification-metadata sha256 \
+            -I ../ci/resolve-all.gradle help haminResolveAll
+
+      - name: Guarantee no APK/AAB was produced
+        run: |
+          found=$(find . -path ./.git -prune -o \( -name '*.apk' -o -name '*.aab' \) -print)
+          [ -z "$found" ] || { echo "::error::bootstrap produced packages: $found"; exit 1; }
+
+      - name: Print verification metadata to the log (no artifact upload)
+        run: |
+          f=V2rayNG/gradle/verification-metadata.xml
+          test -f "$f"
+          sha256sum "$f"
+          echo "----BEGIN VERIFICATION METADATA (gzip+base64)----"
+          gzip -9c "$f" | base64 -w0; echo
+          echo "----END VERIFICATION METADATA----"
+          {
+            echo "runner_image_os=${ImageOS:-unknown}"; echo "runner_image_version=${ImageVersion:-unknown}"
+          }
