@@ -25,7 +25,11 @@ curl -fsSL --retry 3 -o "$w/rustup-init" "$url"
 echo "$RUSTUP_INIT_SHA256  $w/rustup-init" | sha256sum -c - || fail "rustup-init sha256 mismatch"
 chmod +x "$w/rustup-init"
 export RUSTUP_HOME="$RUNNER_TEMP/rustup" CARGO_HOME="$RUNNER_TEMP/cargo"
-"$w/rustup-init" -y --no-modify-path --profile minimal --default-toolchain "$RUST_TOOLCHAIN" \
+# rustfmt is required by the Aether build: boring-sys 5.3.0 runs bindgen, which formats bindings.rs
+# with `rustfmt` and silently falls back to unformatted output when rustfmt is missing. boring-sys then
+# cannot find "ERR_LIB_SSL:" in the unformatted text and guesses `_bindgen_ty_1` for ErrLib, which is
+# wrong on armeabi-v7a, x86_64 and x86 (error E0432). rustfmt comes from the same signed channel manifest.
+"$w/rustup-init" -y --no-modify-path --profile minimal --component rustfmt --default-toolchain "$RUST_TOOLCHAIN" \
   --target aarch64-linux-android --target armv7-linux-androideabi --target x86_64-linux-android
 
 stored="$(ls "$RUSTUP_HOME"/toolchains/"$RUST_TOOLCHAIN"-*/lib/rustlib/multirust-channel-manifest.toml)"
@@ -47,4 +51,9 @@ PY
 echo "RUSTUP_HOME=$RUSTUP_HOME" >> "$GITHUB_ENV"; echo "CARGO_HOME=$CARGO_HOME" >> "$GITHUB_ENV"
 echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
 "$CARGO_HOME/bin/rustc" --version
+# Fail closed if rustfmt is missing or not from the pinned toolchain (bindgen would degrade silently).
+fmt_ver="$("$CARGO_HOME/bin/rustfmt" --version)" || fail "rustfmt not installed; bindgen output would be unformatted"
+rustc_hash="$("$CARGO_HOME/bin/rustc" --version | sed -n 's/^rustc [^ ]* (\([0-9a-f]*\) .*/\1/p')"
+case "$fmt_ver" in *"$rustc_hash"*) echo "$fmt_ver" ;; *) fail "rustfmt ($fmt_ver) is not from rustc $rustc_hash";; esac
+echo "RUSTFMT=$CARGO_HOME/bin/rustfmt" >> "$GITHUB_ENV"
 rm -rf "$w"
