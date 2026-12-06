@@ -54,6 +54,7 @@ echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
 # Fail closed if rustfmt is missing or not from the pinned toolchain (bindgen would degrade silently).
 fmt_ver="$("$CARGO_HOME/bin/rustfmt" --version)" || fail "rustfmt not installed; bindgen output would be unformatted"
 rustc_hash="$("$CARGO_HOME/bin/rustc" --version | sed -n 's/^rustc [^ ]* (\([0-9a-f]*\) .*/\1/p')"
+[ "${#rustc_hash}" -ge 7 ] || fail "cannot read rustc commit hash; refusing an empty rustfmt match"
 case "$fmt_ver" in *"$rustc_hash"*) echo "$fmt_ver" ;; *) fail "rustfmt ($fmt_ver) is not from rustc $rustc_hash";; esac
 echo "RUSTFMT=$CARGO_HOME/bin/rustfmt" >> "$GITHUB_ENV"
 rm -rf "$w"
