@@ -78,7 +78,7 @@ jobs:
           grep -q "Pkg.Revision = $NDK_XRAY" "$ANDROID_HOME/ndk/$NDK_XRAY/source.properties"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_XRAY" >> "$GITHUB_ENV"
 
-      - name: Fetch geo data (fixed URLs + sha256)
+      - name: Stage vendored geo data (ci/geo, sha256-checked, no network)
         working-directory: AndroidLibXrayLite
         run: bash ../ci/fetch-geo.sh assets
 

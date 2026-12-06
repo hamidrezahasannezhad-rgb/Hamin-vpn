@@ -1,0 +1,2 @@
+# Vendored geo snapshot is tracked on purpose (root .gitignore ignores *.dat).
+!*.dat
