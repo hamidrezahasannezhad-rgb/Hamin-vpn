@@ -8,6 +8,10 @@ import com.v2ray.ang.dto.UrlContentRequest
 import com.v2ray.ang.dto.entities.AssetUrlCache
 import com.v2ray.ang.dto.entities.AssetUrlItem
 import com.v2ray.ang.extension.concatUrl
+import com.v2ray.ang.geo.GeoDataManager
+import com.v2ray.ang.geo.GeoDatasetStatus
+import com.v2ray.ang.geo.GeoEngine
+import com.v2ray.ang.geo.GeoRouting
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.util.HttpUtil
@@ -30,6 +34,15 @@ internal data class UserAssetUiState(
     val downloadingItem: String? = null
 )
 
+/** HAMIN: the runtime geo dataset as the Asset files screen shows it. */
+internal data class GeoUiState(
+    val status: GeoDatasetStatus? = null,
+    val missing: List<String> = emptyList(),
+    val recommendation: GeoRouting.Recommendation? = null,
+    val autoUpdate: Boolean = false,
+    val lastResult: String? = null,
+)
+
 class UserAssetViewModel(application: Application) : BaseViewModel(application) {
     private val builtInGeoFiles = listOf(AppConfig.GEOSITE_DAT, AppConfig.GEOIP_DAT, AppConfig.GEOIP_ONLY_CN_PRIVATE_DAT)
 
@@ -40,6 +53,9 @@ class UserAssetViewModel(application: Application) : BaseViewModel(application) 
     val geoFilesSource: StateFlow<String> = _geoFilesSource.asStateFlow()
 
     private var reloadJob: Job? = null
+
+    private val _geoState = MutableStateFlow(GeoUiState())
+    internal val geoState: StateFlow<GeoUiState> = _geoState.asStateFlow()
 
     private fun loadGeoFilesSource(): String {
         return MmkvManager.decodeSettingsString(AppConfig.PREF_GEO_FILES_SOURCES) ?: AppConfig.GEO_FILES_SOURCES.first()
@@ -67,6 +83,7 @@ class UserAssetViewModel(application: Application) : BaseViewModel(application) 
             }.toMap()
             ensureActive()
             _uiState.value = UserAssetUiState(snapshot, metadata)
+            refreshGeoState(extDir, geoFilesSource)
         }.also { reloadJob = it }
     }
 
@@ -113,6 +130,47 @@ class UserAssetViewModel(application: Application) : BaseViewModel(application) 
 
             reload(currentSource, extDir).join()
         }
+    }
+
+    /** HAMIN: status of the active dataset, the routing check and the source suggestion (never applied by itself). */
+    private fun refreshGeoState(extDir: File, geoFilesSource: String) {
+        val state = runCatching {
+            val store = GeoDataManager.store(extDir)
+            val required = GeoDataManager.requiredRouting()
+            val codes = store.activeCodes()
+            GeoUiState(
+                status = store.status(),
+                missing = codes?.let { GeoRouting.missing(required, it.first, it.second) } ?: required.all(),
+                recommendation = GeoRouting.recommend(required, GeoEngine.XRAY, geoFilesSource),
+                autoUpdate = GeoDataManager.isAutoUpdate(),
+                lastResult = GeoDataManager.lastResult(),
+            )
+        }.getOrElse { GeoUiState(lastResult = it.message) }
+        _geoState.value = state
+    }
+
+    /** HAMIN: verified update of geoip.dat/geosite.dat from the selected source (the same as the download button does). */
+    fun updateGeoDataset(extDir: File) {
+        toast(R.string.msg_downloading_content)
+        launchLoading {
+            val r = withContext(Dispatchers.IO) { GeoDataManager.update(extDir) }
+            toast(r.message)
+            reload(_geoFilesSource.value, extDir).join()
+        }
+    }
+
+    /** HAMIN: swaps the backup and the active dataset. */
+    fun rollbackGeoDataset(extDir: File) {
+        launchLoading {
+            val r = withContext(Dispatchers.IO) { GeoDataManager.rollback(extDir) }
+            toast(r.message)
+            reload(_geoFilesSource.value, extDir).join()
+        }
+    }
+
+    fun setGeoAutoUpdate(enabled: Boolean, extDir: File) {
+        GeoDataManager.setAutoUpdate(app, enabled)
+        reload(_geoFilesSource.value, extDir)
     }
 
     internal fun buildAssetList(
@@ -170,6 +228,8 @@ class UserAssetViewModel(application: Application) : BaseViewModel(application) 
         val snapshot = uiState.value.assets
         var successCount = 0
         val failures = mutableListOf<String>()
+        // HAMIN: the built-in geoip.dat/geosite.dat rows are one dataset: updated once, verified, with backup.
+        var verified: GeoDataManager.GeoResult? = null
 
         try {
             snapshot.forEach { cache ->
@@ -177,7 +237,12 @@ class UserAssetViewModel(application: Application) : BaseViewModel(application) 
                 _uiState.value = _uiState.value.copy(downloadingItem = item.remarks)
                 onProgress?.invoke(item.remarks)
                 val portsToTry = if (httpPort == 0) listOf(0) else listOf(httpPort, 0)
-                if (portsToTry.any { tryDownload(item, extDir, it, proxyUsername, proxyPassword) }) {
+                val done = if (cache.guid in verifiedDatasetRows) {
+                    (verified ?: GeoDataManager.update(extDir).also { verified = it }).ok
+                } else {
+                    portsToTry.any { tryDownload(item, extDir, it, proxyUsername, proxyPassword) }
+                }
+                if (done) {
                     successCount++
                 } else {
                     failures.add(item.remarks)
@@ -189,6 +254,9 @@ class UserAssetViewModel(application: Application) : BaseViewModel(application) 
 
         return GeoDownloadResult(successCount, failures.size, failures)
     }
+
+    /** HAMIN: rows that [GeoDataManager] updates; a user's own asset with the same name keeps the plain download. */
+    private val verifiedDatasetRows = setOf("builtin:${AppConfig.GEOIP_DAT}", "builtin:${AppConfig.GEOSITE_DAT}")
 
     private fun tryDownload(
         item: AssetUrlItem,

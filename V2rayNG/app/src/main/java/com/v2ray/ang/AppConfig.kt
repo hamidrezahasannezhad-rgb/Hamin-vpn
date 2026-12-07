@@ -432,6 +432,8 @@ object AppConfig {
 
     val GEO_FILES_SOURCES = arrayListOf(
         "FDeghy/Iran-v2ray-rules",
+        // HAMIN: selectable again; audited Xray-compatible (docs/hamin/GEO_DATA_MANAGER.md)
+        "Chocolate4U/Iran-v2ray-rules",
         "Loyalsoldier/v2ray-rules-dat",
         "runetfreedom/russia-v2ray-rules-dat"
     )

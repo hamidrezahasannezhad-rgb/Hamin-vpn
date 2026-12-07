@@ -711,7 +711,8 @@ object SettingsManager {
 
     /** PattNG: the source a saved geo files source [stored] moves to, see [migrateGeoFilesSource]; null if it stays. */
     internal fun movedGeoFilesSource(stored: String?): String? =
-        if (stored == "Chocolate4U/Iran-v2ray-rules") "FDeghy/Iran-v2ray-rules" else null
+        // HAMIN: Chocolate4U is in AppConfig.GEO_FILES_SOURCES again, so a source of the list never moves.
+        if (stored == "Chocolate4U/Iran-v2ray-rules" && stored !in AppConfig.GEO_FILES_SOURCES) "FDeghy/Iran-v2ray-rules" else null
 
     /**
      * Migrates server list from legacy KEY_ANG_CONFIGS to subscription-based storage.

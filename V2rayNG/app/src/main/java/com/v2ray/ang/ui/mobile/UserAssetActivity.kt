@@ -66,6 +66,7 @@ import com.v2ray.ang.ui.mobile.compose.verticalScrollbar
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import com.v2ray.ang.vm.AssetFileMetadata
+import com.v2ray.ang.vm.GeoUiState
 import com.v2ray.ang.vm.UserAssetUiState
 import com.v2ray.ang.vm.UserAssetViewModel
 import java.io.File
@@ -101,8 +102,13 @@ class UserAssetActivity : HelperBaseComponentActivity() {
         val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
         val geoFilesSource by viewModel.geoFilesSource.collectAsStateWithLifecycle()
         val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+        val geoState by viewModel.geoState.collectAsStateWithLifecycle()
         UserAssetScreen(
             uiState = uiState,
+            geoState = geoState,
+            onGeoUpdate = { viewModel.updateGeoDataset(extDir) },
+            onGeoRollback = { viewModel.rollbackGeoDataset(extDir) },
+            onGeoAutoUpdate = { viewModel.setGeoAutoUpdate(it, extDir) },
             isLoading = isLoading,
             geoFilesSource = geoFilesSource,
             geoFilesSourcesList = AppConfig.GEO_FILES_SOURCES.toList(),
@@ -207,6 +213,10 @@ class UserAssetActivity : HelperBaseComponentActivity() {
 @Composable
 internal fun UserAssetScreen(
     uiState: UserAssetUiState,
+    geoState: GeoUiState,
+    onGeoUpdate: () -> Unit,
+    onGeoRollback: () -> Unit,
+    onGeoAutoUpdate: (Boolean) -> Unit,
     isLoading: Boolean,
     geoFilesSource: String,
     geoFilesSourcesList: List<String>,
@@ -275,6 +285,18 @@ internal fun UserAssetScreen(
                     selectedValue = geoFilesSource,
                     onSelected = { onGeoSourceSelected(it) }
                 )
+            }
+            item(key = "hamin_geo_dataset") {
+                GeoDatasetSection(
+                    state = geoState,
+                    selectedSource = geoFilesSource,
+                    enabled = !isLoading,
+                    onUpdate = onGeoUpdate,
+                    onRollback = onGeoRollback,
+                    onAutoUpdate = onGeoAutoUpdate,
+                    onUseRecommended = onGeoSourceSelected,
+                )
+                ItemDivider()
             }
             item {
                 Text(

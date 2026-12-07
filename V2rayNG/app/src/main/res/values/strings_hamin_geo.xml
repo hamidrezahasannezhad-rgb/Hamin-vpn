@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HAMIN: Geo Data Manager. English only for now (translatable="false"); existing translations are not touched. -->
+<resources>
+    <string name="hamin_geo_title" translatable="false">Geo dataset (geoip.dat, geosite.dat)</string>
+    <string name="hamin_geo_provider" translatable="false">Provider</string>
+    <string name="hamin_geo_version" translatable="false">Version</string>
+    <string name="hamin_geo_released" translatable="false">Released</string>
+    <string name="hamin_geo_activated" translatable="false">Activated</string>
+    <string name="hamin_geo_bundled" translatable="false">Bundled with the app</string>
+    <string name="hamin_geo_file_verified" translatable="false">Verified (SHA-256)</string>
+    <string name="hamin_geo_file_modified" translatable="false">Changed after activation</string>
+    <string name="hamin_geo_file_missing" translatable="false">Missing</string>
+    <string name="hamin_geo_file_bundled" translatable="false">Bundled copy</string>
+    <string name="hamin_geo_source_differs" translatable="false">Selected source is %1$s; update to use it.</string>
+    <string name="hamin_geo_routing" translatable="false">Routing rules</string>
+    <string name="hamin_geo_routing_ok" translatable="false">All categories present</string>
+    <string name="hamin_geo_routing_missing" translatable="false">Missing: %1$s</string>
+    <string name="hamin_geo_recommended" translatable="false">Suggested source</string>
+    <string name="hamin_geo_last_result" translatable="false">Last result: %1$s</string>
+    <string name="hamin_geo_update" translatable="false">Verified update</string>
+    <string name="hamin_geo_rollback" translatable="false">Roll back</string>
+    <string name="hamin_geo_use_recommended" translatable="false">Use suggested source…</string>
+    <string name="hamin_geo_auto_update" translatable="false">Automatic geo update</string>
+    <string name="hamin_geo_auto_update_summary" translatable="false">Weekly, selected source only, verified before activation</string>
+    <string name="hamin_geo_rollback_confirm" translatable="false">Restore the previous dataset (%1$s)? The current one becomes the backup.</string>
+    <string name="hamin_geo_switch_confirm" translatable="false">Switch the geo source to %1$s? Nothing is downloaded until you run an update.</string>
+</resources>
