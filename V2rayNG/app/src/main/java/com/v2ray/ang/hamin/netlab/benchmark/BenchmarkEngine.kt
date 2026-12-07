@@ -1,6 +1,7 @@
 package com.v2ray.ang.hamin.netlab.benchmark
 
 import com.v2ray.ang.hamin.netlab.core.Metric
+import com.v2ray.ang.hamin.netlab.core.NetLabCancellation
 import com.v2ray.ang.hamin.netlab.core.NetLabClock
 import com.v2ray.ang.hamin.netlab.core.UnavailableReason
 
@@ -12,6 +13,15 @@ import com.v2ray.ang.hamin.netlab.core.UnavailableReason
  * Every phase is bounded by the remaining time and byte budget. A failing phase never throws
  * out of [run]; its metrics become UNAVAILABLE with a reason and later phases still run when
  * they can.
+ *
+ * Stopping: [run] is blocking. It checks the caller's [NetLabCancellation] before every probe and
+ * phase, forwards a cancel to [MeasurementSource.cancel] (which closes in-flight sockets), and arms
+ * a wall-clock watchdog at maxTotalMillis + deadlineGraceMillis that cancels the source if it
+ * ignores its own timeouts. A stopped run returns [RunStatus.CANCELLED]. The source is closed in
+ * a finally block. From a coroutine use [runCancellable].
+ *
+ * This produces measurements from whatever [MeasurementSource] it is given; it makes no claim about
+ * real-world performance, and the shipped HTTP source is IMPLEMENTED_UNVERIFIED.
  */
 class BenchmarkEngine(
     private val config: BenchmarkConfig = BenchmarkConfig(),
@@ -40,8 +50,35 @@ class BenchmarkEngine(
         return null
     }
 
-    fun run(source: MeasurementSource, context: RunContext, environment: EnvironmentProvider): BenchmarkOutcome {
+    fun run(
+        source: MeasurementSource,
+        context: RunContext,
+        environment: EnvironmentProvider,
+        cancellation: NetLabCancellation = NetLabCancellation(),
+    ): BenchmarkOutcome {
         validate(source, context)?.let { return it }
+        val deadlineHit = java.util.concurrent.atomic.AtomicBoolean(false)
+        val cancelHandle = cancellation.onCancel { runCatching { source.cancel() } }
+        val watchdog = java.util.Timer("netlab-benchmark-deadline", true)
+        watchdog.schedule(object : java.util.TimerTask() {
+            override fun run() { deadlineHit.set(true); runCatching { source.cancel() } }
+        }, (config.maxTotalMillis + config.deadlineGraceMillis).coerceAtLeast(1))
+        try {
+            return runPhases(source, environment) { cancellation.isCancelled || deadlineHit.get() }
+                .let { r ->
+                    if (r.status != RunStatus.CANCELLED) r else r.copy(notes = r.notes + (
+                        if (deadlineHit.get()) "Stopped: overall deadline (${config.maxTotalMillis} ms + ${config.deadlineGraceMillis} ms grace) exceeded."
+                        else "Stopped: cancelled by the caller."))
+                }
+                .let { BenchmarkOutcome.Ran(it) }
+        } finally {
+            watchdog.cancel()
+            runCatching { cancelHandle.close() }
+            runCatching { source.close() }
+        }
+    }
+
+    private fun runPhases(source: MeasurementSource, environment: EnvironmentProvider, stopped: () -> Boolean): BenchmarkRunResult {
 
         val startMono = clock.monotonicMillis()
         val timestamp = clock.nowEpochMillis()
@@ -60,7 +97,8 @@ class BenchmarkEngine(
         val connect: Metric<Double>
         var connected: Boolean
         attempted++
-        val est = safeProbe { source.establish(minOf(config.connectTimeoutMs, timeLeft())) }
+        val est = if (stopped()) ProbeOutcome.Failed("cancelled")
+        else safeProbe { source.establish(minOf(config.connectTimeoutMs, timeLeft()).coerceAtLeast(1)) }
         when (est) {
             is ProbeOutcome.Ok -> {
                 connected = true
@@ -81,12 +119,13 @@ class BenchmarkEngine(
         var idleAttempted = 0
         if (connected && Capability.IDLE_RTT in caps) {
             for (i in 0 until config.idleRttProbes) {
+                if (stopped()) { notes += "Idle RTT probing stopped: run cancelled."; break }
                 if (timeLeft() <= 0 || bytesLeft() < source.bytesPerRttProbe) {
                     notes += "Idle RTT probing stopped early: budget exhausted."; break
                 }
                 attempted++; idleAttempted++; lossTotal++
                 bytes += source.bytesPerRttProbe
-                when (val r = safeProbe { source.rttProbe(config.probeTimeoutMs) }) {
+                when (val r = safeProbe { source.rttProbe(minOf(config.probeTimeoutMs, timeLeft()).coerceAtLeast(1)) }) {
                     is ProbeOutcome.Ok -> idleRtts += r.millis
                     is ProbeOutcome.Failed -> { failed++; lossLost++ }
                 }
@@ -108,6 +147,8 @@ class BenchmarkEngine(
         fun transferPhase(direction: Direction, cap: Capability, loadedCap: Capability, maxBytes: Long):
             Pair<Metric<ThroughputStats>, Metric<LatencyStats>> {
             if (!connected) return Metric.Unavailable(UnavailableReason.NOT_ATTEMPTED) to Metric.Unavailable(UnavailableReason.NOT_ATTEMPTED)
+            if (stopped()) return Metric.Unavailable(UnavailableReason.NOT_ATTEMPTED, "cancelled") to
+                Metric.Unavailable(UnavailableReason.NOT_ATTEMPTED, "cancelled")
             if (cap !in caps) return Metric.Unavailable(UnavailableReason.NOT_SUPPORTED_BY_SOURCE) to
                 Metric.Unavailable(UnavailableReason.NOT_SUPPORTED_BY_SOURCE)
             val allowedBytes = minOf(maxBytes, bytesLeft())
@@ -150,7 +191,7 @@ class BenchmarkEngine(
 
         val (down, loadedDown) = transferPhase(Direction.DOWNLOAD, Capability.DOWNLOAD, Capability.LOADED_RTT_DOWNLOAD, config.downloadMaxBytes)
         val (up, loadedUp) = transferPhase(Direction.UPLOAD, Capability.UPLOAD, Capability.LOADED_RTT_UPLOAD, config.uploadMaxBytes)
-        runCatching { source.close() }
+        notes += "Measurement source status: ${source.verificationStatus}."
 
         val loss: Metric<Double> = when {
             lossTotal >= config.minLossProbes -> Metric.Available(lossLost.toDouble() / lossTotal)
@@ -162,14 +203,14 @@ class BenchmarkEngine(
         }
 
         val status = when {
+            stopped() -> RunStatus.CANCELLED
             !connected -> RunStatus.FAILED
             listOf(down, up, idleLatency).all { it.isAvailable } && failed == 0 -> RunStatus.COMPLETED
             listOf(down, up, idleLatency).none { it.isAvailable } -> RunStatus.FAILED
             else -> RunStatus.PARTIAL
         }
 
-        return BenchmarkOutcome.Ran(
-            BenchmarkRunResult(
+        return BenchmarkRunResult(
                 profile = source.connection.profile,
                 timestampEpochMillis = timestamp,
                 status = status,
@@ -190,7 +231,6 @@ class BenchmarkEngine(
                 budgetOverrun = overrun,
                 notes = notes,
             )
-        )
     }
 
     private inline fun safeProbe(block: () -> ProbeOutcome): ProbeOutcome =

@@ -68,3 +68,29 @@ interface NetLabClock {
         override fun monotonicMillis(): Long = java.lang.System.nanoTime() / 1_000_000
     }
 }
+
+/**
+ * Cooperative cancellation shared by a caller and a long-running blocking NetLab operation.
+ * [cancel] is idempotent and thread-safe; listeners registered with [onCancel] run once, on the
+ * cancelling thread (or immediately if already cancelled). Listeners are used to close sockets so
+ * that blocking reads/writes abort instead of waiting for a timeout.
+ */
+class NetLabCancellation {
+    private val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+
+    val isCancelled: Boolean get() = cancelled.get()
+
+    fun cancel() {
+        if (cancelled.compareAndSet(false, true)) listeners.forEach { runCatching { it() } }
+    }
+
+    /** Registers [action]; returns a handle that unregisters it. */
+    fun onCancel(action: () -> Unit): AutoCloseable {
+        val ran = java.util.concurrent.atomic.AtomicBoolean(false)
+        val once: () -> Unit = { if (ran.compareAndSet(false, true)) action() }
+        listeners += once
+        if (isCancelled) runCatching { once() }
+        return AutoCloseable { listeners.remove(once) }
+    }
+}

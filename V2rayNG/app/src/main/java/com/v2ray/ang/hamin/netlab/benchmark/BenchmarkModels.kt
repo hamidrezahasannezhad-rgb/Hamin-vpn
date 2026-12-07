@@ -30,6 +30,11 @@ data class BenchmarkConfig(
     val maxTotalBytes: Long = 150L * MB,
     val maxTotalMillis: Long = 45_000,
     val consentThresholdBytes: Long = 50L * MB,
+    /**
+     * Wall-clock grace after [maxTotalMillis] before the engine's watchdog force-cancels a source
+     * that ignores its own timeouts. Overall worst case = maxTotalMillis + this.
+     */
+    val deadlineGraceMillis: Long = 2_000,
 ) {
     /** Worst-case data use the user is asked to consent to (payload caps + probe overhead estimate). */
     fun plannedBytes(bytesPerProbe: Long): Long {
@@ -72,7 +77,15 @@ data class LatencyStats(
     val samples: Int,
 )
 
-enum class RunStatus { COMPLETED, PARTIAL, FAILED }
+enum class RunStatus {
+    COMPLETED, PARTIAL, FAILED,
+    /**
+     * Stopped by the caller's [com.v2ray.ang.hamin.netlab.core.NetLabCancellation] or by the
+     * engine's overall wall-clock deadline watchdog. Metrics gathered before the stop are kept but
+     * the run is incomplete; do not feed it into a [BenchmarkSeries] as a normal run.
+     */
+    CANCELLED,
+}
 
 data class BenchmarkRunResult(
     val profile: ProfileRef,

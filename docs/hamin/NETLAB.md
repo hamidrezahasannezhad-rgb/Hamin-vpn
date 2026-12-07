@@ -4,6 +4,13 @@ Status: pure-Kotlin cores for HAMIN Aether Lab spec Priority 2 (benchmark + Smar
 Optimizer) and Priority 3 (Smart IP Manager, service compatibility, IP reputation). Unit-tested on
 the JVM. **No UI, no Android wiring, no engine wiring yet.**
 
+**Capability status: `IMPLEMENTED_UNVERIFIED`.** Nothing here has run through a real tunnel or on
+a device. No performance figure is claimed anywhere; every number in tests and in this document is
+fixture input. The default benchmark endpoints, Cloudflare `speed.cloudflare.com/__down` and
+`/__up`, are **undocumented and not an official public API** (`EndpointStatus.UNDOCUMENTED_NOT_OFFICIAL_PUBLIC_API`);
+the base URL must stay configurable. Each `BenchmarkRunResult` carries the source's
+`VerificationStatus` in its notes.
+
 Package: `com.v2ray.ang.hamin.netlab` (`core`, `benchmark`, `optimizer`, `ipmanager`).
 Tests: `V2rayNG/app/src/test/java/com/v2ray/ang/hamin/netlab/`.
 No new dependencies, no Gradle changes, nothing Aether-specific.
@@ -17,9 +24,9 @@ No new dependencies, no Gradle changes, nothing Aether-specific.
                                     v
  MeasurementSource (interface) ── BenchmarkEngine ──> BenchmarkRunResult ──> BenchmarkSeries
    ├ HttpProxyMeasurementSource      (budgets, consent,       (per run)        (N runs, medians,
-   │  (JVM, via engine's local       foreground-only)                          repeatability)
-   │   SOCKS inbound; not yet run                                                   |
-   │   against a live tunnel)                                                       v
+   │  (JVM, via engine's local       foreground-only,                          repeatability)
+   │   SOCKS inbound;                cancellation,                                  |
+   │   IMPLEMENTED_UNVERIFIED)       deadline watchdog)                             v
    └ test fakes                                        SmartPerformanceOptimizer ── Ranking + explanation
                                                        HistoryComparator ───────── trend per metric
 
@@ -78,8 +85,28 @@ to 0. Aggregation across runs skips unavailable runs for that metric.
 - Runs are refused unless `RunContext.userInitiated && appInForeground` (no background or scheduled tests).
 - Planned bytes above the threshold require `userConsentedToDataUse`.
 - Each phase gets `min(phase cap, remaining budget)`; a phase that cannot fit warm-up + minimum
-  intervals is skipped as `BUDGET_EXHAUSTED`. A source that moves more than allowed is counted
-  honestly and flagged `budgetOverrun`.
+  intervals is skipped as `BUDGET_EXHAUSTED`. Idle probes get `min(probeTimeoutMs, time left)`.
+  A source that moves more than allowed is counted honestly and flagged `budgetOverrun`.
+
+### Stopping, timeouts and resources
+- `BenchmarkEngine.run(source, ctx, env, cancellation)` is blocking. It checks the
+  `NetLabCancellation` before every probe and phase and forwards a cancel to
+  `MeasurementSource.cancel()`. A wall-clock watchdog fires at `maxTotalMillis + deadlineGraceMillis`
+  (default 2 s) and cancels a source that ignores its own timeouts. A stopped run has status
+  `RunStatus.CANCELLED` and a note saying why (caller or overall deadline); do not feed it into a
+  `BenchmarkSeries` as a normal run. The source is closed in a `finally` block.
+- `runCancellable(...)` (suspend): cancelling the coroutine cancels the run (token + socket close +
+  thread interrupt).
+- `HttpProxyMeasurementSource` uses a minimal HTTP/1.1 client on a raw `Socket` (SOCKS proxy with
+  an unresolved target, so DNS is resolved by the proxy) so that it owns the socket:
+  connect timeout + read timeout on every call, a per-call wall-clock watchdog that closes the
+  socket at the deadline, `cancel()` closes every open socket (blocking reads/writes abort) and
+  loops check the cancel flag per chunk, `Connection: close` on every request, socket closed in
+  `finally` on success / HTTP error / timeout / exception / cancel, and downloads never read past
+  `maxBytes`. HttpURLConnection was dropped because, on the JDK, `disconnect()` from another
+  thread did not abort a read blocked in the response body (caught by the cancel test).
+  Limits: HTTP/1.1 only, no redirects, a chunked body is counted as raw bytes on the wire;
+  HTTPS (TLS + hostname verification) is implemented but not exercised by any test.
 
 ## 3. Smart Performance Optimizer
 
@@ -109,8 +136,9 @@ Absolute scales (not relative to the candidate set) make scores comparable acros
 `HistoryComparator` relies on. Loaded latency carries the largest weight so the highest-download
 config does not win by default.
 
-**Reference fixture** (user's real test, MCI 5G, Samsung A73, PattNG Aether: 666.33 Mbps down,
-idle 20 ms, loaded 472 ms, jitter 2 ms; upload in the fixture is an assumed value). Loaded-latency
+**Reference fixture** (figures the user reported from one speed test run outside NetLab — MCI 5G,
+Samsung A73, PattNG Aether: 666.33 Mbps down, idle 20 ms, loaded 472 ms, jitter 2 ms; upload in the
+fixture is an assumed value. NetLab did not measure these and claims nothing from them). Loaded-latency
 sub-score = (500−472)/450 ≈ 0.06. Against a 150 Mbps config with 60 ms loaded latency the scores
 are ≈ 0.74 vs ≈ 0.93, so Balanced picks the slower, responsive config; Maximum Speed still picks
 the 666 Mbps one. This is a test fixture, not a target.
@@ -129,7 +157,10 @@ unavailable on either side → `NOT_COMPARABLE`. Config-version changes are flag
   optional ASN/region attribution (dropped unless ≥ MEDIUM confidence).
 - **Static IP label**: only when the last N (default 3) **distinct reconnect sessions** all report
   the same egress for that family. Many observations inside one session do not count. A fixed
-  server endpoint is not evidence of a fixed egress (CDN/WARP pools, carrier NAT).
+  server endpoint is not evidence of a fixed egress (CDN/WARP pools, carrier NAT). Each session is
+  dated by its latest observation: the session's observations are sorted by
+  `observedAtEpochMillis` (ties: ip, then source) before taking the last one, and sessions are
+  ordered by that time (ties: session id), so the verdict never depends on input list order.
 - **IP change**: `IpChangeDetector` emits `IpChangeEvent` (old/new, family, sources, whether it
   happened across a reconnect, ready-made message) per (engine, profile, family); out-of-order
   observations are ignored.
@@ -140,8 +171,14 @@ unavailable on either side → `NOT_COMPARABLE`. Config-version changes are flag
 - **DNS consistency / leak** (`DnsLeakChecker`): resolver seen by a whoami echo through the tunnel is
   compared with the tunnel's expected resolver IPs/ASNs and the underlying ISP resolvers/ASN;
   egress is compared with the direct (non-tunnel) public IP, and IPv6 egress when the tunnel does
-  not route IPv6. Verdicts: `LEAK_DETECTED`, `SUSPICIOUS`, `NO_LEAK_DETECTED` (absence of evidence,
-  not proof), `UNKNOWN`.
+  not route IPv6. Only egress observations whose **engine AND profileId** equal the expectation's
+  profile are used; others are ignored (finding `EGRESS_OTHER_PROFILE_IGNORED`, never evidence).
+  Verdicts, by precedence: `LEAK_DETECTED` > `SUSPICIOUS` > `UNKNOWN` (no resolver echo answered)
+  > `INCOMPLETE` (DNS answered and looked clean, but no valid matching egress observation, finding
+  `NO_EGRESS_DATA`; the UI must not show this as "no leak" and should offer to re-run the egress
+  check) > `NO_LEAK_DETECTED` (both halves had data and nothing pointed at a leak — absence of
+  evidence, not proof). `INCOMPLETE` was chosen over reusing `UNKNOWN` so the two different
+  remedies (DNS path unobservable vs. egress check missing) stay distinguishable.
 
 ### Service compatibility
 Separate per family (IPv4, IPv6): DNS, TLS, HTTP (`PASS/FAIL/TIMEOUT/BLOCKED_SUSPECTED/NOT_TESTED/UNKNOWN`)
@@ -191,10 +228,12 @@ Benchmarks never run in the background. Device info and network type stay on the
 ## 6. Limitations / not verified
 - No Android wiring: no `EnvironmentProvider` (ConnectivityManager / Build) implementation, no
   `ServiceProbe`/egress-echo/whoami implementation, no UI, no persistence of results.
-- `HttpProxyMeasurementSource` compiles on the JVM but has never run against a live tunnel or a
-  device. Its RTT is HTTP-over-SOCKS RTT (includes proxy/HTTP overhead); the Cloudflare speed
-  endpoints are not a documented public API; remote DNS through the SOCKS proxy for
-  `HttpURLConnection` is assumed, not verified.
+- `HttpProxyMeasurementSource` is `IMPLEMENTED_UNVERIFIED`: tested only against an in-JVM fake
+  HTTP server and an in-JVM SOCKS5 relay (which confirms the target name is sent unresolved on
+  the JVM); never against a live tunnel, a real engine SOCKS inbound, HTTPS, or on Android. Its RTT
+  is HTTP-over-SOCKS RTT (includes proxy/TCP/HTTP overhead); the Cloudflare speed endpoints are
+  undocumented and not an official public API. Whether `Socket(Proxy SOCKS)` + `close()`-aborts
+  behave the same on Android as on the JDK is not verified.
 - Built with kotlinc 17-target outside Gradle; the Android Gradle build and lint were not run.
 - Weights and scales are engineering judgement; they need tuning on real measurements.
 - Loss with application probes is not packet loss.

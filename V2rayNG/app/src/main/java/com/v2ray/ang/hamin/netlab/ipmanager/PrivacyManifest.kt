@@ -20,7 +20,8 @@ object NetLabPrivacyManifest {
             ExternalEndpoint("speed.cloudflare.com", "RTT probes (/__down?bytes=0), download (/__down?bytes=N), upload (/__up)",
                 "Egress IP, requested byte counts, upload payload of zero bytes / random filler."),
         ),
-        "Default only; the measurement endpoint is configurable. Runs only when user-initiated in the foreground.",
+        "Default only; the measurement endpoint is configurable. These Cloudflare paths are undocumented and not an " +
+            "official public API. Runs only when user-initiated in the foreground.",
     )
 
     val EGRESS_ECHO_DEFAULT = DiagnosticPrivacy(

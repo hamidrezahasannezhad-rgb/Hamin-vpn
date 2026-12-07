@@ -19,7 +19,8 @@ class OptimizerTest {
     private val opt = SmartPerformanceOptimizer()
 
     /**
-     * Reference measurement (user's real test, MCI 5G, Samsung A73, PattNG Aether):
+     * Fixture input only: figures the user reported from one speed test run outside NetLab (MCI 5G, Samsung
+     * A73, PattNG Aether). NetLab did not measure them and makes no performance claim from them:
      * 666.33 Mbps down, idle 20 ms, loaded 472 ms, jitter 2 ms. Upload/loss were not part of the
      * reference; the upload value below is an assumed fixture value, not a measurement.
      */

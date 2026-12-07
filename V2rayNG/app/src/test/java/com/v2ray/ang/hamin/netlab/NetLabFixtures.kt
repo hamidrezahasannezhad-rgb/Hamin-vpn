@@ -12,6 +12,7 @@ import com.v2ray.ang.hamin.netlab.benchmark.ProbeOutcome
 import com.v2ray.ang.hamin.netlab.benchmark.Repeatability
 import com.v2ray.ang.hamin.netlab.benchmark.TransferOutcome
 import com.v2ray.ang.hamin.netlab.benchmark.TransferRequest
+import com.v2ray.ang.hamin.netlab.benchmark.VerificationStatus
 import com.v2ray.ang.hamin.netlab.core.ConnectionUnderTest
 import com.v2ray.ang.hamin.netlab.core.Metric
 import com.v2ray.ang.hamin.netlab.core.NetLabClock
@@ -47,6 +48,7 @@ class FakeSource(
 ) : MeasurementSource {
     override val connection = Conn(profile("p1"))
     override val bytesPerRttProbe = 1_000L
+    override val verificationStatus = VerificationStatus.TEST_FAKE
     val requests = mutableListOf<TransferRequest>()
     private var idleIdx = 0
 

@@ -16,6 +16,17 @@ enum class LossProbeKind {
 
 enum class Direction { DOWNLOAD, UPLOAD }
 
+/**
+ * How far an implementation has been verified. Nothing in NetLab has been run against a real
+ * tunnel or on a device yet, so no shipped source may claim more than [IMPLEMENTED_UNVERIFIED].
+ */
+enum class VerificationStatus {
+    /** Code exists and passes JVM tests against local fakes only; never run on a real tunnel/device. */
+    IMPLEMENTED_UNVERIFIED,
+    /** Scripted test double; produces no real measurement. */
+    TEST_FAKE,
+}
+
 sealed class ProbeOutcome {
     data class Ok(val millis: Double) : ProbeOutcome()
     data class Failed(val error: String, val timedOut: Boolean = false) : ProbeOutcome()
@@ -51,11 +62,14 @@ data class TransferOutcome(
  * [connection]; an implementation typically sends traffic through the app's local SOCKS/HTTP
  * inbound of that engine. Implementations must honour the caps in [TransferRequest].
  * Implementations are blocking; callers run them on a background dispatcher while the UI is
- * in the foreground.
+ * in the foreground. Every blocking call must be bounded by its timeout / cap, and [cancel] must
+ * make any in-flight call return promptly (e.g. by closing its socket) from another thread.
  */
 interface MeasurementSource {
     val connection: ConnectionUnderTest
     val capabilities: Set<Capability>
+    /** Verification level; results carry it in their notes. Default: unverified. */
+    val verificationStatus: VerificationStatus get() = VerificationStatus.IMPLEMENTED_UNVERIFIED
     val lossProbeKind: LossProbeKind
     /** Approximate wire bytes per RTT probe, for data accounting. */
     val bytesPerRttProbe: Long
@@ -63,6 +77,9 @@ interface MeasurementSource {
     fun establish(timeoutMs: Long): ProbeOutcome
     fun rttProbe(timeoutMs: Long): ProbeOutcome
     fun transfer(request: TransferRequest): TransferOutcome
+    /** Thread-safe, idempotent: aborts in-flight and future calls (they return Failed / error "cancelled"). */
+    fun cancel() {}
+    /** Releases every resource. Called by [BenchmarkEngine] in a finally block after a run. */
     fun close() {}
 }
 
