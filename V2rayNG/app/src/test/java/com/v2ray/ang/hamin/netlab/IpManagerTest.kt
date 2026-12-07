@@ -154,7 +154,8 @@ class IpManagerTest {
     fun dnsViaIspResolverIsALeak() {
         val r = DnsLeakChecker.check(expect, isp, listOf(ResolverObservation("217.218.127.127", 197207, "o-o.myaddr.l.google.com")), emptyList())
         assertEquals(LeakVerdict.LEAK_DETECTED, r.verdict)
-        assertEquals(FindingKind.DNS_VIA_ISP_RESOLVER, r.findings.single().kind)
+        assertEquals(1, r.findings.count { it.kind == FindingKind.DNS_VIA_ISP_RESOLVER })
+        assertTrue(r.findings.any { it.kind == FindingKind.NO_EGRESS_DATA })
     }
 
     @Test
@@ -174,6 +175,100 @@ class IpManagerTest {
         val v6ok = DnsLeakChecker.check(expect.copy(tunnelCarriesIpv6 = true), isp, listOf(ResolverObservation("1.1.1.1", null, "x")),
             listOf(obs("2606:4700::1", "s1", 1)))
         assertEquals(LeakVerdict.NO_LEAK_DETECTED, v6ok.verdict)
+    }
+
+    // ---------- DNS leak: regression tests for review fix 1 ----------
+
+    private val cleanDns = listOf(ResolverObservation("172.70.1.1", 13335, "whoami.akamai.net"))
+
+    @Test
+    fun fix1a_cleanDnsWithoutAnyEgressIsIncompleteNotNoLeak() {
+        val r = DnsLeakChecker.check(expect, isp, cleanDns, emptyList())
+        assertEquals(LeakVerdict.INCOMPLETE, r.verdict)
+        assertTrue(r.findings.any { it.kind == FindingKind.NO_EGRESS_DATA && it.severity == LeakVerdict.INCOMPLETE })
+    }
+
+    @Test
+    fun fix1a_noResolverDataStaysUnknownEvenWithValidEgress() {
+        assertEquals(LeakVerdict.UNKNOWN, DnsLeakChecker.check(expect, isp, emptyList(), listOf(obs("104.28.1.1", "s1", 1))).verdict)
+    }
+
+    @Test
+    fun fix1c_positiveLeakFromMatchingEngineAndProfile() {
+        val r = DnsLeakChecker.check(expect, isp, cleanDns, listOf(obs("5.120.1.2", "s1", 1)))
+        assertEquals(LeakVerdict.LEAK_DETECTED, r.verdict)
+        assertTrue(r.findings.any { it.kind == FindingKind.EGRESS_IS_DIRECT_IP })
+    }
+
+    @Test
+    fun fix1c_negativeNoLeakWithMatchingValidData() {
+        val r = DnsLeakChecker.check(expect, isp, cleanDns, listOf(obs("104.28.1.1", "s1", 1)))
+        assertEquals(LeakVerdict.NO_LEAK_DETECTED, r.verdict)
+        assertFalse(r.findings.any { it.kind == FindingKind.NO_EGRESS_DATA })
+    }
+
+    @Test
+    fun fix1b_egressFromOtherEngineWithSameProfileIdIsIgnored() {
+        // Same profileId, different engine, and it carries the direct IP: if it were used, this would be a LEAK.
+        val otherEngine = profile("warp-1", engine = "xray")
+        val r = DnsLeakChecker.check(expect, isp, cleanDns, listOf(obs("5.120.1.2", "s1", 1, otherEngine)))
+        assertEquals(LeakVerdict.INCOMPLETE, r.verdict)
+        assertFalse(r.findings.any { it.kind == FindingKind.EGRESS_IS_DIRECT_IP })
+        assertTrue(r.findings.any { it.kind == FindingKind.EGRESS_OTHER_PROFILE_IGNORED })
+    }
+
+    @Test
+    fun fix1b_egressFromOtherProfileOfSameEngineIsIgnored() {
+        val otherProfile = profile("warp-2", engine = "aether")
+        val leakyForeign = DnsLeakChecker.check(expect, isp, cleanDns, listOf(obs("2a01:5ec0::1", "s1", 1, otherProfile)))
+        assertEquals(LeakVerdict.INCOMPLETE, leakyForeign.verdict)
+        assertFalse(leakyForeign.findings.any { it.kind == FindingKind.IPV6_OUTSIDE_TUNNEL })
+        // A clean foreign observation must not satisfy the missing-data rule either.
+        val cleanForeign = DnsLeakChecker.check(expect, isp, cleanDns, listOf(obs("104.28.1.1", "s1", 1, otherProfile)))
+        assertEquals(LeakVerdict.INCOMPLETE, cleanForeign.verdict)
+        // Mixed: the matching one is used, the foreign one ignored.
+        val mixed = DnsLeakChecker.check(expect, isp, cleanDns,
+            listOf(obs("5.120.1.2", "s1", 1, otherProfile), obs("104.28.1.1", "s1", 2)))
+        assertEquals(LeakVerdict.NO_LEAK_DETECTED, mixed.verdict)
+    }
+
+    // ---------- Static egress: regression tests for review fix 2 ----------
+
+    private fun <T> permutations(list: List<T>): List<List<T>> =
+        if (list.size <= 1) listOf(list) else list.indices.flatMap { i ->
+            permutations(list.take(i) + list.drop(i + 1)).map { listOf(list[i]) + it }
+        }
+
+    @Test
+    fun fix2_unorderedInputGivesSameVerdictForEveryPermutation() {
+        val o = listOf(obs("104.28.1.1", "s1", 10), obs("104.28.1.1", "s2", 20), obs("104.28.9.9", "s0", 5),
+            obs("104.28.1.1", "s3", 30), obs("104.28.1.1", "s1", 12))
+        val v = StaticEgressVerifier(3)
+        val verdicts = permutations(o).map { v.verdict(p, IpFamily.V4, it) }.toSet()
+        assertEquals(1, verdicts.size)
+        assertEquals(EgressStability.STATIC_VERIFIED, verdicts.single().stability)
+    }
+
+    @Test
+    fun fix2_latestObservationByTimeInASessionWinsRegardlessOfListOrder() {
+        // s1 was observed early (t=1) AND late (t=100); listed with the late one FIRST.
+        // By time, s1 is the most recent session, so the window is {s3, s4, s1} (all A) -> STATIC.
+        // Taking the last element of the list instead would date s1 at t=1 and pull s2 (B) into the window.
+        val a = "104.28.1.1"; val b = "104.28.9.7"
+        val o = listOf(obs(a, "s1", 100), obs(b, "s2", 50), obs(a, "s3", 60), obs(a, "s4", 70), obs(a, "s1", 1))
+        val verdict = StaticEgressVerifier(3).verdict(p, IpFamily.V4, o)
+        assertEquals(EgressStability.STATIC_VERIFIED, verdict.stability)
+        assertEquals(setOf(a), verdict.addresses)
+    }
+
+    @Test
+    fun fix2_equalTimestampsAreTieBrokenDeterministically() {
+        // sa and sb end at the same instant; only one of them fits in the 3-session window.
+        val o = listOf(obs("104.28.9.9", "sa", 10), obs("104.28.1.1", "sb", 10), obs("104.28.1.1", "sc", 20), obs("104.28.1.1", "sd", 30))
+        val v = StaticEgressVerifier(3)
+        val verdicts = permutations(o).map { v.verdict(p, IpFamily.V4, it) }.toSet()
+        assertEquals(1, verdicts.size, "verdict must not depend on input order")
+        assertEquals(EgressStability.STATIC_VERIFIED, verdicts.single().stability) // tie-break by session id: sa < sb, sa drops out
     }
 
     // ---------- Service compatibility ----------

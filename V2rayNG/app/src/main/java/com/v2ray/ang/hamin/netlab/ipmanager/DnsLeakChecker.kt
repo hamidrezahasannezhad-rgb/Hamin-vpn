@@ -28,9 +28,32 @@ data class UnderlyingNetwork(
  */
 data class ResolverObservation(val resolverIp: String, val resolverAsn: Long?, val source: String)
 
-enum class LeakVerdict { NO_LEAK_DETECTED, SUSPICIOUS, LEAK_DETECTED, UNKNOWN }
+/**
+ * Overall result. Precedence when several findings exist:
+ * LEAK_DETECTED > SUSPICIOUS > UNKNOWN > INCOMPLETE > NO_LEAK_DETECTED.
+ */
+enum class LeakVerdict {
+    /** Every required input was present and nothing pointed at a leak. Absence of evidence, not proof. */
+    NO_LEAK_DETECTED,
+    SUSPICIOUS,
+    LEAK_DETECTED,
+    /** No resolver echo answered: the DNS path itself is unknown. */
+    UNKNOWN,
+    /**
+     * The DNS echo answered and looked clean, but no valid [EgressObservation] for this exact
+     * engine + profile was available, so the egress half of the check was never done. Must not be
+     * shown as "no leak"; the UI should offer to re-run the egress check.
+     */
+    INCOMPLETE,
+}
 
-enum class FindingKind { DNS_VIA_ISP_RESOLVER, DNS_UNEXPECTED_RESOLVER, DNS_EXPECTED_RESOLVER, EGRESS_IS_DIRECT_IP, IPV6_OUTSIDE_TUNNEL, NO_RESOLVER_DATA }
+enum class FindingKind {
+    DNS_VIA_ISP_RESOLVER, DNS_UNEXPECTED_RESOLVER, DNS_EXPECTED_RESOLVER, EGRESS_IS_DIRECT_IP, IPV6_OUTSIDE_TUNNEL, NO_RESOLVER_DATA,
+    /** No egress observation matched the expectation's engine + profileId. */
+    NO_EGRESS_DATA,
+    /** Observations from another engine or profile were present and ignored (informational). */
+    EGRESS_OTHER_PROFILE_IGNORED,
+}
 
 data class LeakFinding(val kind: FindingKind, val severity: LeakVerdict, val detail: String)
 
@@ -38,8 +61,11 @@ data class DnsLeakReport(val profile: ProfileRef, val verdict: LeakVerdict, val 
 
 /**
  * Compares resolver/egress observations made through the tunnel with what the tunnel should
- * produce. Absence of evidence is reported as NO_LEAK_DETECTED (never "no leak"), and no data at
- * all as UNKNOWN.
+ * produce. Absence of evidence is reported as NO_LEAK_DETECTED (never "no leak") and only when
+ * BOTH halves have data: at least one resolver echo and at least one valid egress observation
+ * whose engine AND profileId equal the expectation's profile. Observations for any other
+ * engine/profile are ignored (never used as evidence either way). No resolver data -> UNKNOWN;
+ * resolver data but no matching egress -> INCOMPLETE (unless a leak/suspicion was already found).
  */
 object DnsLeakChecker {
 
@@ -70,8 +96,17 @@ object DnsLeakChecker {
             }
         }
 
-        val tunnelV4 = egress.filter { it.family == IpFamily.V4 }.map { it.ip }.toSet()
-        for (e in egress.filter { it.profile.profileId == expectation.profile.profileId }) {
+        val (matching, foreign) = egress.partition { matches(expectation.profile, it) }
+        if (foreign.isNotEmpty()) {
+            f += LeakFinding(FindingKind.EGRESS_OTHER_PROFILE_IGNORED, LeakVerdict.NO_LEAK_DETECTED,
+                "${foreign.size} egress observation(s) from another engine/profile ignored.")
+        }
+        if (matching.isEmpty()) {
+            f += LeakFinding(FindingKind.NO_EGRESS_DATA, LeakVerdict.INCOMPLETE,
+                "No egress observation for ${expectation.profile.engine}/${expectation.profile.profileId}; egress not checked.")
+        }
+        val tunnelV4 = matching.filter { it.family == IpFamily.V4 }.map { it.ip }.toSet()
+        for (e in matching) {
             if (e.ip in underlying.directPublicIps) {
                 f += LeakFinding(FindingKind.EGRESS_IS_DIRECT_IP, LeakVerdict.LEAK_DETECTED,
                     "Egress ${e.ip} seen by ${e.source} equals the direct (non-tunnel) public address.")
@@ -86,8 +121,13 @@ object DnsLeakChecker {
             f.any { it.severity == LeakVerdict.LEAK_DETECTED } -> LeakVerdict.LEAK_DETECTED
             f.any { it.severity == LeakVerdict.SUSPICIOUS } -> LeakVerdict.SUSPICIOUS
             f.any { it.severity == LeakVerdict.UNKNOWN } -> LeakVerdict.UNKNOWN
+            f.any { it.severity == LeakVerdict.INCOMPLETE } -> LeakVerdict.INCOMPLETE
             else -> LeakVerdict.NO_LEAK_DETECTED
         }
         return DnsLeakReport(expectation.profile, verdict, f)
     }
+
+    /** An observation counts only for the same engine AND the same profileId. */
+    internal fun matches(expected: ProfileRef, o: EgressObservation): Boolean =
+        o.profile.engine == expected.engine && o.profile.profileId == expected.profileId
 }

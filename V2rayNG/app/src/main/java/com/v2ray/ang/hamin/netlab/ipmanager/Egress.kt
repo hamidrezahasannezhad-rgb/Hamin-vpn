@@ -80,10 +80,13 @@ class StaticEgressVerifier(private val requiredSessions: Int = 3) {
     fun verdict(profile: ProfileRef, family: IpFamily, observations: List<EgressObservation>): EgressVerdict {
         val relevant = observations
             .filter { it.profile.profileId == profile.profileId && it.profile.engine == profile.engine && it.family == family }
-            .sortedBy { it.observedAtEpochMillis }
-        // Last observation per session, then the most recent N sessions.
-        val perSession = relevant.groupBy { it.connectionSessionId }.mapValues { (_, v) -> v.last() }.values
-            .sortedBy { it.observedAtEpochMillis }
+        // Latest observation per session: each session's observations are sorted by time with a
+        // deterministic tie-break (OBSERVATION_ORDER) BEFORE taking the last one, so the result never
+        // depends on the order of the input list. Then the most recent N sessions (ties broken by
+        // session id) form the window.
+        val perSession = relevant.groupBy { it.connectionSessionId }
+            .map { (_, v) -> v.sortedWith(OBSERVATION_ORDER).last() }
+            .sortedWith(compareBy<EgressObservation> { it.observedAtEpochMillis }.thenBy { it.connectionSessionId })
         val window = perSession.takeLast(requiredSessions)
         val inWindowAll = relevant.filter { o -> window.any { it.connectionSessionId == o.connectionSessionId } }
         val addrs = inWindowAll.map { it.ip }.toSet()
@@ -98,6 +101,12 @@ class StaticEgressVerifier(private val requiredSessions: Int = 3) {
             EgressStability.CHANGING -> "Egress changed across reconnects: ${addrs.joinToString()}."
         }
         return EgressVerdict(profile, family, stability, window.size, addrs, why)
+    }
+
+    companion object {
+        /** Time first; equal timestamps are ordered by ip, then source, so "latest" is deterministic. */
+        internal val OBSERVATION_ORDER: Comparator<EgressObservation> =
+            compareBy<EgressObservation> { it.observedAtEpochMillis }.thenBy { it.ip }.thenBy { it.source }
     }
 }
 
