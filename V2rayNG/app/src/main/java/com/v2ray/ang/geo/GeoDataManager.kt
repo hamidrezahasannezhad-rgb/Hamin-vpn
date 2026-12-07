@@ -31,7 +31,11 @@ object GeoDataManager {
     private const val WORK_NAME = "hamin_geo_auto_update"
     private const val API_LATEST = "https://api.github.com/repos/%s/releases/latest"
 
+    /** [ok] is true only when the requested dataset is active and verified (a backup warning may still be in [message]). */
     data class GeoResult(val ok: Boolean, val message: String)
+
+    /** Last result as stored: when, whether it succeeded, and its message. */
+    data class LastResult(val at: Long, val ok: Boolean, val message: String)
 
     private data class ApiRelease(
         @SerializedName("tag_name") val tagName: String? = null,
@@ -59,7 +63,20 @@ object GeoDataManager {
 
     fun requiredRouting(): GeoRouting.Required = GeoRouting.requiredCodes(MmkvManager.decodeRoutingRulesets().orEmpty())
 
-    fun lastResult(): String? = MmkvManager.decodeSettingsString(PREF_LAST_RESULT)
+    fun lastResult(): LastResult? = MmkvManager.decodeSettingsString(PREF_LAST_RESULT)?.let(::parseLastResult)
+
+    internal fun formatLastResult(at: Long, r: GeoResult) = "$at ${if (r.ok) "OK" else "FAILED"} ${r.message}"
+
+    internal fun parseLastResult(v: String): LastResult? {
+        val parts = v.split(' ', limit = 3)
+        if (parts.size < 3 || parts[1] !in setOf("OK", "FAILED")) return null
+        return LastResult(parts[0].toLongOrNull() ?: return null, parts[1] == "OK", parts[2])
+    }
+
+    private fun record(r: GeoResult): GeoResult {
+        MmkvManager.encodeSettings(PREF_LAST_RESULT, formatLastResult(System.currentTimeMillis(), r))
+        return r
+    }
 
     fun isAutoUpdate(): Boolean = MmkvManager.decodeSettingsBool(PREF_AUTO_UPDATE, false)
 
@@ -87,42 +104,27 @@ object GeoDataManager {
             val pass = SettingsManager.getSocksPassword()
             val text: (String) -> String? = { url -> ports.firstNotNullOfOrNull { HttpUtil.getUrlContent(UrlContentRequest(url, 15000, it, user, pass)) } }
             val release = parseRelease(repo, text(String.format(API_LATEST, repo)))
-            val store = store(dir)
-            val active = store.status().meta
-            if (active != null && active.repo == repo && active.tag == release.tag) {
-                GeoResult(true, "$repo ${release.tag} is already active")
-            } else {
-                val staged = store.stage(release, { url, file -> ports.any { HttpUtil.downloadToFile(UrlContentRequest(url, 60000, it, user, pass), file) } }, text)
-                val required = requiredRouting()
-                val missingNew = GeoRouting.missing(required, staged.ipCodes, staged.siteCodes)
-                val missingActive = store.activeCodes()?.let { GeoRouting.missing(required, it.first, it.second) }
-                val lost = GeoRouting.regressions(missingNew, missingActive)
-                if (lost.isNotEmpty()) {
-                    store.stagingDir.deleteRecursively()
-                    throw GeoUpdateException("routing", "not activated: routing rules need ${lost.joinToString()}")
-                }
-                val meta = store.activate(staged)
-                GeoResult(true, "activated $repo ${meta.tag}" + if (missingNew.isEmpty()) "" else "; still missing ${missingNew.joinToString()}")
-            }
+            val download: (String, File) -> Boolean = { url, file -> ports.any { HttpUtil.downloadToFile(UrlContentRequest(url, 60000, it, user, pass), file) } }
+            store(dir).applyRelease(release, requiredRouting(), download, text).let { GeoResult(it.ok, it.message) }
         } catch (e: GeoUpdateException) {
             GeoResult(false, "${e.stage}: ${e.message}")
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Geo update failed", e)
             GeoResult(false, "error: ${e.message}")
         }
-        MmkvManager.encodeSettings(PREF_LAST_RESULT, "${System.currentTimeMillis()} ${result.message}")
-        return result
+        return record(result)
     }
 
     fun rollback(dir: File): GeoResult {
         val result = try {
-            val meta = store(dir).rollback()
-            GeoResult(true, "rolled back to " + (meta?.let { "${it.repo} ${it.tag}" } ?: "the bundled dataset"))
+            store(dir).applyRollback().let { GeoResult(it.ok, it.message) }
         } catch (e: GeoUpdateException) {
             GeoResult(false, "${e.stage}: ${e.message}")
+        } catch (e: Exception) {
+            LogUtil.e(AppConfig.TAG, "Geo rollback failed", e)
+            GeoResult(false, "error: ${e.message}")
         }
-        MmkvManager.encodeSettings(PREF_LAST_RESULT, "${System.currentTimeMillis()} ${result.message}")
-        return result
+        return record(result)
     }
 
     internal fun parseRelease(repo: String, json: String?): GeoReleaseInfo {
@@ -132,7 +134,13 @@ object GeoDataManager {
         val assets = r.assets.orEmpty().mapNotNull { a ->
             val name = a.name ?: return@mapNotNull null
             val url = a.url ?: return@mapNotNull null
-            if (!url.startsWith("https://github.com/$repo/releases/download/")) return@mapNotNull null
+            if (!url.startsWith("https://github.com/$repo/releases/download/")) {
+                // A dataset file or its .sha256sum elsewhere is refused, never silently dropped (that would skip the sidecar check).
+                if (name in GeoProviders.DATASET_FILES || name.removeSuffix(".sha256sum") in GeoProviders.DATASET_FILES) {
+                    throw GeoUpdateException("release", "$name is not served from the $repo release")
+                }
+                return@mapNotNull null
+            }
             GeoReleaseAsset(name, url, a.size, a.digest?.takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:"))
         }
         return GeoReleaseInfo(repo, tag, r.publishedAt.orEmpty(), assets)
@@ -143,8 +151,10 @@ object GeoDataManager {
 class GeoUpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): androidx.work.ListenableWorker.Result {
         if (GeoDataManager.isAutoUpdate()) {
+            // The result (success or failure) is recorded by update() and shown on the Asset files screen.
+            // A failure is not retried with backoff: the active files are untouched and the next weekly run tries again.
             val r = GeoDataManager.update(GeoDataManager.assetDir(applicationContext))
-            LogUtil.i(AppConfig.TAG, "Geo auto update: ${r.message}")
+            if (r.ok) LogUtil.i(AppConfig.TAG, "Geo auto update: ${r.message}") else LogUtil.w(AppConfig.TAG, "Geo auto update failed: ${r.message}")
         }
         return androidx.work.ListenableWorker.Result.success()
     }

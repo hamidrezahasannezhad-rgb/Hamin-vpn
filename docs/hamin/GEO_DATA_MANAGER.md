@@ -24,12 +24,28 @@ source is enabled for sing-box. Same file names do not mean the same content: ev
 - Source list: AppConfig.GEO_FILES_SOURCES (existing picker) plus Chocolate4U again; the old start-up move of a saved
   Chocolate4U pick to FDeghy no longer applies to listed sources.
 - Update (button on the screen, the existing download button for the two built-in rows, or the weekly worker if switched on):
-  latest release via api.github.com -> both files into `.geo_staging` -> size + full sha256 (API digest; `.sha256sum`
-  must agree when present; no sha256 = refused) -> Xray format parse -> routing check -> activation.
+  latest release via api.github.com -> both files into `.geo_staging` -> size + full sha256 -> Xray format parse ->
+  routing check -> activation. A run holds an exclusive file lock (`.geo_lock`), so the screen and the worker
+  (":bg" process) never overlap; the second one reports "busy".
+- Already active: the same tag is skipped only if every active file still matches its recorded size and sha256;
+  a modified, corrupted or missing file is repaired from the same release, with full verification.
+- sha256 (fail closed): a published `<file>.sha256sum` must be fetched and parsed (one line, 64 hex, the right file
+  name) or the update is refused, even when the API digest exists; a malformed API digest is refused; when both are
+  published they must agree; when neither is, the update is refused. A dataset file or sidecar served from outside
+  the release download path is refused, not ignored.
 - Routing check: categories of enabled routing rules (`geoip:`/`geosite:`) against the new files. Activation is refused
   if the new files lack a category the active files have; categories missing in both are reported, not blocking.
-- Activation: active files -> `.geo_backup` (one generation), staged files -> active, record in `geo_dataset.properties`;
-  any failure restores the previous files. Rollback swaps backup and active (so it can be undone).
+- Activation: active files -> `.geo_swap`, staged files -> active, record in `geo_dataset.properties`, then
+  `.geo_swap` becomes `.geo_backup` (the old backup is set aside in `.geo_backup_old` and deleted only after that).
+  Any failure before the new files are in place restores the previous files; a file that cannot be put back stays in
+  `.geo_swap` and is named in the error. If only the last step fails, the new dataset is active, the replaced files stay
+  in `.geo_swap`, and the result carries a warning; the next update or rollback first stores them as the backup and
+  refuses to continue if it cannot. Rollback uses the same path (so it can be undone).
+- Reporting: success means the requested files are active and verify after activation. Every result is recorded
+  with OK/FAILED and time and shown on the screen (failures in red, error toast); a failed dataset update is shown
+  even when other assets on the screen downloaded. The weekly worker records its result the same way and does not
+  retry with backoff (active files are untouched; the next weekly run tries again). Scheduling: unique periodic work,
+  KEEP policy, network + battery-not-low constraints, cancelled when switched off.
 - Suggestion: based on the enabled rules' categories and the engine; shown on the screen; the source changes only after
   the user confirms, and nothing downloads until they run an update. Auto update never changes the source.
 - Other assets (geoip-only-cn-private.dat, Psiphon list, user assets) keep the existing download path.

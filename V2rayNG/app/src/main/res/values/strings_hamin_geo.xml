@@ -16,7 +16,8 @@
     <string name="hamin_geo_routing_ok" translatable="false">All categories present</string>
     <string name="hamin_geo_routing_missing" translatable="false">Missing: %1$s</string>
     <string name="hamin_geo_recommended" translatable="false">Suggested source</string>
-    <string name="hamin_geo_last_result" translatable="false">Last result: %1$s</string>
+    <string name="hamin_geo_last_ok" translatable="false">Last update (%1$s): %2$s</string>
+    <string name="hamin_geo_last_failed" translatable="false">Last update FAILED (%1$s): %2$s</string>
     <string name="hamin_geo_update" translatable="false">Verified update</string>
     <string name="hamin_geo_rollback" translatable="false">Roll back</string>
     <string name="hamin_geo_use_recommended" translatable="false">Use suggested source…</string>

@@ -72,8 +72,12 @@ internal fun GeoDatasetSection(
             Text(rec.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         state.lastResult?.let {
-            Text(stringResource(R.string.hamin_geo_last_result, it.substringAfter(' ')), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val time = DateFormat.getDateTimeInstance().format(Date(it.at))
+            Text(
+                stringResource(if (it.ok) R.string.hamin_geo_last_ok else R.string.hamin_geo_last_failed, time, it.message),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (it.ok) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+            )
         }
         Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onUpdate, enabled = enabled) { Text(stringResource(R.string.hamin_geo_update)) }

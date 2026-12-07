@@ -40,7 +40,7 @@ internal data class GeoUiState(
     val missing: List<String> = emptyList(),
     val recommendation: GeoRouting.Recommendation? = null,
     val autoUpdate: Boolean = false,
-    val lastResult: String? = null,
+    val lastResult: GeoDataManager.LastResult? = null,
 )
 
 class UserAssetViewModel(application: Application) : BaseViewModel(application) {
@@ -127,6 +127,8 @@ class UserAssetViewModel(application: Application) : BaseViewModel(application) 
             } else {
                 toastError(R.string.toast_failure)
             }
+            // HAMIN: a failed verified geo update is always shown, even when other assets downloaded.
+            result.geoDatasetError?.let { toastError(it) }
 
             reload(currentSource, extDir).join()
         }
@@ -145,7 +147,7 @@ class UserAssetViewModel(application: Application) : BaseViewModel(application) 
                 autoUpdate = GeoDataManager.isAutoUpdate(),
                 lastResult = GeoDataManager.lastResult(),
             )
-        }.getOrElse { GeoUiState(lastResult = it.message) }
+        }.getOrElse { GeoUiState(lastResult = GeoDataManager.LastResult(System.currentTimeMillis(), false, it.message ?: "status unavailable")) }
         _geoState.value = state
     }
 
@@ -154,7 +156,7 @@ class UserAssetViewModel(application: Application) : BaseViewModel(application) 
         toast(R.string.msg_downloading_content)
         launchLoading {
             val r = withContext(Dispatchers.IO) { GeoDataManager.update(extDir) }
-            toast(r.message)
+            if (r.ok) toastSuccess(r.message) else toastError(r.message)
             reload(_geoFilesSource.value, extDir).join()
         }
     }
@@ -163,7 +165,7 @@ class UserAssetViewModel(application: Application) : BaseViewModel(application) 
     fun rollbackGeoDataset(extDir: File) {
         launchLoading {
             val r = withContext(Dispatchers.IO) { GeoDataManager.rollback(extDir) }
-            toast(r.message)
+            if (r.ok) toastSuccess(r.message) else toastError(r.message)
             reload(_geoFilesSource.value, extDir).join()
         }
     }
@@ -252,7 +254,7 @@ class UserAssetViewModel(application: Application) : BaseViewModel(application) 
             _uiState.value = _uiState.value.copy(downloadingItem = null)
         }
 
-        return GeoDownloadResult(successCount, failures.size, failures)
+        return GeoDownloadResult(successCount, failures.size, failures, verified?.takeIf { !it.ok }?.message)
     }
 
     /** HAMIN: rows that [GeoDataManager] updates; a user's own asset with the same name keeps the plain download. */
@@ -303,6 +305,8 @@ class UserAssetViewModel(application: Application) : BaseViewModel(application) 
     data class GeoDownloadResult(
         val successCount: Int,
         val failureCount: Int,
-        val failedAssets: List<String>
+        val failedAssets: List<String>,
+        /** HAMIN: why the verified geoip.dat/geosite.dat update failed, if it did. */
+        val geoDatasetError: String? = null,
     )
 }
