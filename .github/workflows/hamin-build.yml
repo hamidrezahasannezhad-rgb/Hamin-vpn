@@ -200,12 +200,13 @@ jobs:
           cd V2rayNG/app/libs
           odd=$(find . ! -type f ! -type d)
           [ -z "$odd" ] || { echo "::error::non-regular entries in staged natives: $odd"; exit 1; }
-          if find . -name '*.aar' | grep -q .; then echo "::error::unexpected AAR among staged natives"; exit 1; fi
-          find . -type f -printf '%P\0' | LC_ALL=C sort -z | xargs -0 sha256sum > "$d/natives.sha256"
+          aars=$(find . -name '*.aar')
+          [ -z "$aars" ] || { echo "::error::unexpected AAR among staged natives: $aars"; exit 1; }
+          find . -type f -printf '%P\0' | LC_ALL=C sort -z | xargs -0 -r sha256sum -- > "$d/natives.sha256"
           test -s "$d/natives.sha256" || { echo "::error::no staged native files"; exit 1; }
           cat "$d/natives.sha256"
           cd ..
-          tar --sort=name --owner=0 --group=0 --numeric-owner -cf "$d/natives.tar" libs
+          tar --sort=name --owner=0 --group=0 --numeric-owner --hard-dereference -cf "$d/natives.tar" libs
           echo "tar_sha256=$(sha256sum "$d/natives.tar" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "manifest_sha256=$(sha256sum "$d/natives.sha256" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "rustc=$(rustc --version)" >> "$GITHUB_OUTPUT"
@@ -259,9 +260,13 @@ jobs:
           [ "$got" = "${{ needs.natives.outputs.natives_manifest_sha256 }}" ] || { echo "::error::natives manifest hash mismatch"; exit 1; }
           extra=$(ls -A natives-in | grep -vxE 'natives\.tar|natives\.sha256' || true)
           [ -z "$extra" ] || { echo "::error::unexpected files in natives artifact: $extra"; exit 1; }
-          bad=$(tar -tf natives-in/natives.tar | grep -vE '^libs(/|$)' || true)
+          names=$(tar -tf natives-in/natives.tar)
+          types=$(tar -tvf natives-in/natives.tar | cut -c1)
+          bad=$(grep -vE '^libs(/|$)' <<< "$names" || true)
           [ -z "$bad" ] || { echo "::error::natives tar has entries outside libs/: $bad"; exit 1; }
-          if tar -tf natives-in/natives.tar | grep -qE '(^|/)\.\.(/|$)'; then echo "::error::natives tar has .. entries"; exit 1; fi
+          if grep -qE '(^|/)\.\.(/|$)' <<< "$names"; then echo "::error::natives tar has .. entries"; exit 1; fi
+          bad=$(grep -v '^[-d]$' <<< "$types" || true)
+          [ -z "$bad" ] || { echo "::error::natives tar has link/device/fifo entries"; exit 1; }
           [ ! -e V2rayNG/app/libs ] || { echo "::error::V2rayNG/app/libs already exists before placing natives"; exit 1; }
           tar --no-same-owner -xf natives-in/natives.tar -C V2rayNG/app
           cd V2rayNG/app/libs
