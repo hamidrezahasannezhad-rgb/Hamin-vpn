@@ -38,10 +38,24 @@ The app runs Aether as a CLI child process (`AetherCoreManager`, `binary(context
 
 VPN lifecycle: the scan core is a child process of the app; `CoreVpnService.configurePerAppProxy` always leaves the app's own package out of the VPN, so scans dial WARP directly through the app's Xray Aether exit-node, never through the tunnel. Upstream only blocks a scan when the live Aether session shares the scanned protocol's key; the runner applies the same rule before each combination.
 
+## 3b. Aether Lab, Priority 1 (branch `hamin/aether-lab`)
+
+Capability inventory and compatibility matrix: `docs/hamin/AETHER_CAPABILITIES.md`. New pure-Kotlin modules in `core/aether/` (package `com.v2ray.ang.core.aether`), all JVM-unit-tested; they reuse `AetherAutoConfig`, `AetherAutoConfigSource`, `AetherAutoConfigFailure`, `AetherEndpoint`, the option enums and `AetherFingerprint.arguments`, and leave `AetherAutoConfig.kt`/`AetherAutoConfigRunner.kt` unchanged:
+
+- `AetherCapabilityRegistry`: capabilities with support level (core / app-only / unsupported), location, exact options, UI exposure; `KNOWN_FLAGS` = the exact option list of `cli.rs` (checked mechanically: identical); `problemOf(args)` rejects any unknown option or missing value. AmneziaWG, a core scan-timeout option and a core candidate-count option are marked unsupported.
+- `AetherRegistrationManager`: does **not** build arguments a second time (`AetherKeys.arguments` stays the builder); checks a built list against the core, reads the kind as the core does (last `--register`), keeps valid keys unless `replaceExisting` (`decide`), narrows a renewal to the missing keys or refuses when that is impossible (`narrowedKind`), validates identity files as `config.rs` loads them, parses the core's registration lines and errors into a redacted outcome.
+- `AetherRedactor`: masks `access_token`, `wg_private_key`, `key_pem`/PEM private keys, API JSON `token`/`private_key`, `Bearer` headers, `--access-secret/--access-token/--access-id` values; used on every event, report and error detail of the lab.
+- `AetherEndpointScanner`: contract check of the runtime scan arguments (`expectedScanArguments`/`checkScanArguments`), progress parsing (scan header, candidate ok with RTT, best, selected, deadline, IPv6 fallback, cached gateways, errors), `lastconn` parsing with per-carrier reuse, IPv4/IPv6 choice as the core falls back, reconnect decision (pinned → dial; auto → quick-reconnect on remembered gateways of its IP version, or scan; repeated failures → lab rescan, rate-limited).
+- `AetherAutoConfigGenerator`: stages `ENDPOINT_FOUND → CONFIG_GENERATED → CONFIG_VALIDATED → CONNECTED → INTERNET_VERIFIED → BENCHMARKED`, each reached only on its own evidence; limits for whole-run duration, per-combination timeout, candidate count, stop after N successes, the stage required to save; cancel propagates into the scan; per-combination report with failure kind, failed stage and redacted detail. A live check needs an `AetherLiveVerifier`.
+- `AetherProfileRepository`: save as a new pinned/auto profile, rename (the only in-place change, remarks only, unique), duplicate, delete only with confirmation, rescan saved as a new profile, reconnect plan; never overwrites an original.
+- `vm/AetherLabRepository.kt` (**not compiled**): MMKV store, live check through `AetherDelayTester.measure` (cannot separate "no tunnel" from "no internet", so CONNECTED is only claimed with an answered request), registration through `AetherKeys.runArguments` + `AetherIdentityManager.renew`, lastconn file reading, IPv4/IPv6 detection from `LinkProperties`.
+
+Limits of what the lab can promise: the core has no option to cap its scan time or candidate count, so those limits are the app's (per combination and per run). A remembered gateway is per key and carrier, not per profile. "Benchmarked" is one HTTP round trip through the tunnel (best of two), not a throughput test.
+
 ## 4. Not done (needs a build to verify)
 
-- No ViewModel, screen, menu entry or strings yet: the runner is not reachable from the UI. Wiring it (a Compose screen with the plan choices, progress list, Cancel, "pin endpoint" switch) is the next step and should be done together with the first build that can compile it.
-- `AetherAutoConfigRepository` was written against the baseline APIs but never compiled.
+- No ViewModel, screen, menu entry or strings yet: neither the runner nor the Aether Lab modules are reachable from the UI. Wiring it (a Compose screen with the plan choices, progress list, Cancel, "pin endpoint" switch) is the next step and should be done together with the first build that can compile it.
+- `AetherAutoConfigRepository` and `AetherLabRepository` were written against the baseline APIs but never compiled; nothing was run on a device.
 - A "found endpoint" means the core completed its scan (handshake; plus data check in `verified`/`ironclad` modes). It is not a speed/real-traffic benchmark.
 
 ## 5. Multi-hop decision: deferred
