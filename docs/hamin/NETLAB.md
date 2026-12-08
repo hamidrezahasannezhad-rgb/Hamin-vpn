@@ -99,14 +99,38 @@ to 0. Aggregation across runs skips unavailable runs for that metric.
   thread interrupt).
 - `HttpProxyMeasurementSource` uses a minimal HTTP/1.1 client on a raw `Socket` (SOCKS proxy with
   an unresolved target, so DNS is resolved by the proxy) so that it owns the socket:
-  connect timeout + read timeout on every call, a per-call wall-clock watchdog that closes the
-  socket at the deadline, `cancel()` closes every open socket (blocking reads/writes abort) and
+  one wall-clock deadline per call that covers the **whole** call (review fix 3b, below),
+  `cancel()` closes every open call's sockets (blocking connect/handshake/reads/writes abort) and
   loops check the cancel flag per chunk, `Connection: close` on every request, socket closed in
   `finally` on success / HTTP error / timeout / exception / cancel, and downloads never read past
   `maxBytes`. HttpURLConnection was dropped because, on the JDK, `disconnect()` from another
   thread did not abort a read blocked in the response body (caught by the cancel test).
   Limits: HTTP/1.1 only, no redirects, a chunked body is counted as raw bytes on the wire;
-  HTTPS (TLS + hostname verification) is implemented but not exercised by any test.
+  a successful HTTPS exchange (TLS + hostname verification) is not exercised by any test (only
+  stalled TLS handshakes are, see below).
+- **Per-call deadline coverage (review fix 3b).** Before fix 3b the watchdog was scheduled only
+  after `connect()` returned, but `connect()` includes the SOCKS/TCP connect and the TLS handshake,
+  so those stages were bounded only by per-operation timeouts (connect timeout, then a read timeout
+  that restarts on every byte): a server trickling handshake bytes could hold a call for as long as
+  it liked, and SOCKS delay + a silent TLS server took connect time + a full read timeout. Now each
+  call (`exchange`) computes one absolute deadline, registers a `Call` with the source, and arms its
+  watchdog **before any blocking operation**. The raw `Socket` is published on the `Call` as soon as
+  it is created (before `connect`), and the `SSLSocket` as soon as it is created (before the
+  handshake). The watchdog and `cancel()` close the raw socket first (unblocks SOCKS/TCP connect,
+  TLS handshake, request write, response headers, body, upload, download), then the `SSLSocket`.
+  Connect timeout and read timeout are set to the time **left** until the deadline. A deadline
+  abort is reported as a timeout (`SocketTimeoutException` -> `ProbeOutcome.Failed(timedOut=true)`;
+  a time-capped transfer ends without an error, as before). TLS is unchanged: platform default
+  trust (`SSLSocketFactory.getDefault()`), SNI from the host name, endpoint identification
+  `HTTPS`, plus `HttpsURLConnection` default hostname verification. No `SSLSocketFactory` injection
+  was added (the stalled-handshake tests never reach certificate checks, so none was needed).
+  Covered by `HttpProxyDeadlineTest` (in-JVM fakes, 127.0.0.1 only): silent TLS handshake,
+  trickling TLS handshake (record header for 12 KiB, then 1 byte / 100 ms), cancel during that
+  handshake, stalled SOCKS greeting (deadline and cancel), SOCKS reply after 500 ms + silent TLS
+  under one 800 ms deadline, trickling response headers (deadline and cancel), and a transfer stuck
+  in the TLS handshake. Measured on the JDK (see the test log): every deadline case returned within
+  0-11 ms after its deadline and every cancel within 0-2 ms; server/proxy saw each socket closed.
+  Timeout and cancellation mid-body stay covered by `HttpProxyMeasurementSourceTest`.
 
 ## 3. Smart Performance Optimizer
 
@@ -157,10 +181,19 @@ unavailable on either side → `NOT_COMPARABLE`. Config-version changes are flag
   optional ASN/region attribution (dropped unless ≥ MEDIUM confidence).
 - **Static IP label**: only when the last N (default 3) **distinct reconnect sessions** all report
   the same egress for that family. Many observations inside one session do not count. A fixed
-  server endpoint is not evidence of a fixed egress (CDN/WARP pools, carrier NAT). Each session is
-  dated by its latest observation: the session's observations are sorted by
-  `observedAtEpochMillis` (ties: ip, then source) before taking the last one, and sessions are
-  ordered by that time (ties: session id), so the verdict never depends on input list order.
+  server endpoint is not evidence of a fixed egress (CDN/WARP pools, carrier NAT).
+  **Aggregation (review fix 3a):** (1) keep observations of the exact (engine, profileId) and
+  family; (2) sort by `observedAtEpochMillis`, ties broken by ip, source, session id; (3) each
+  `connectionSessionId` is represented by its **latest** observation (its settled egress);
+  (4) order sessions by their representative (time, then session id) and take the last N;
+  (5) the verdict is computed **only from those N representatives**: all equal -> `STATIC_VERIFIED`,
+  any difference -> `CHANGING`, fewer than N sessions -> `INSUFFICIENT_OBSERVATIONS`.
+  Before fix 3a step 5 used every observation of the selected sessions, so an egress that moved
+  while a tunnel was settling and then stayed put was wrongly called `CHANGING`. Earlier
+  observations inside a session are now diagnostics only (`EgressVerdict.intraSessionChanges`,
+  also appended to the explanation) and never decide the verdict. `EgressVerdict.windowSessions`
+  lists the window oldest -> newest. Verdict and window order are identical under every
+  permutation / seeded shuffle of the input (tested).
 - **IP change**: `IpChangeDetector` emits `IpChangeEvent` (old/new, family, sources, whether it
   happened across a reconnect, ready-made message) per (engine, profile, family); out-of-order
   observations are ignored.
@@ -230,10 +263,17 @@ Benchmarks never run in the background. Device info and network type stay on the
   `ServiceProbe`/egress-echo/whoami implementation, no UI, no persistence of results.
 - `HttpProxyMeasurementSource` is `IMPLEMENTED_UNVERIFIED`: tested only against an in-JVM fake
   HTTP server and an in-JVM SOCKS5 relay (which confirms the target name is sent unresolved on
-  the JVM); never against a live tunnel, a real engine SOCKS inbound, HTTPS, or on Android. Its RTT
+  the JVM); never against a live tunnel, a real engine SOCKS inbound, a completed HTTPS exchange, or on Android. Its RTT
   is HTTP-over-SOCKS RTT (includes proxy/TCP/HTTP overhead); the Cloudflare speed endpoints are
   undocumented and not an official public API. Whether `Socket(Proxy SOCKS)` + `close()`-aborts
-  behave the same on Android as on the JDK is not verified.
+  behave the same on Android as on the JDK is not verified; in particular, that closing the raw
+  socket aborts a blocked SOCKS negotiation and a blocked `SSLSocket.startHandshake()` on Android's
+  socket/Conscrypt TLS stack is verified only on the JDK (`HttpProxyDeadlineTest`).
+- Not deterministically tested: a stalled raw TCP `connect()` to an unreachable host (SYN never
+  answered) - it cannot be reproduced in-JVM without external network or root; the SOCKS-stage
+  tests cover a stalled connect through the proxy, which is how the source connects in production.
+  Closing the `SSLSocket` after the raw socket is belt-and-braces and is not separately tested
+  (closing the raw socket is what unblocks the handshake).
 - Built with kotlinc 17-target outside Gradle; the Android Gradle build and lint were not run.
 - Weights and scales are engineering judgement; they need tuning on real measurements.
 - Loss with application probes is not packet loss.

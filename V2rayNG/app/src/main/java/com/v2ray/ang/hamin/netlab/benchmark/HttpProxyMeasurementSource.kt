@@ -34,7 +34,8 @@ enum class EndpointStatus {
  *
  * STATUS: [VerificationStatus.IMPLEMENTED_UNVERIFIED]. Exercised only by JVM tests against an
  * in-process fake HTTP server (and an in-process SOCKS5 relay); it has NOT run through a real
- * tunnel or on a device, HTTPS through it has not been exercised at all, and no figure it produces
+ * tunnel or on a device, a successful HTTPS exchange through it has not been exercised (only
+ * stalled TLS handshakes are), and no figure it produces
  * has been validated. It makes no performance claim. The default endpoints (speed.cloudflare.com
  * /__down and /__up) are undocumented and not an official public API
  * ([EndpointStatus.UNDOCUMENTED_NOT_OFFICIAL_PUBLIC_API]); [baseUrl] must be configurable.
@@ -47,10 +48,12 @@ enum class EndpointStatus {
  * response body (it waits on the same stream), which the cancel test caught.
  *
  * Resource / time guarantees (covered by HttpProxyMeasurementSourceTest):
- * - every call has a connect timeout and a socket read timeout, plus a wall-clock watchdog that
- *   closes the socket at the call's deadline, so a trickling server cannot stretch a call past it;
- * - [cancel] (any thread) closes every open socket, which aborts blocking reads/writes; read/write
- *   loops also check the cancel flag on every chunk;
+ * - every call has ONE wall-clock deadline whose watchdog is armed before the first blocking
+ *   operation, so it bounds SOCKS/TCP connect, TLS handshake, request, headers and body together
+ *   (connect/read timeouts are set to the time left); a trickling server cannot stretch a call;
+ * - [cancel] (any thread) closes every open call's raw socket (published before connect) and its
+ *   SSLSocket, which aborts blocking connect/handshake/reads/writes; read/write loops also check
+ *   the cancel flag on every chunk;
  * - every request carries `Connection: close`; the socket is closed in a finally block on
  *   success, HTTP error, timeout, exception and cancel;
  * - a download never reads past [TransferRequest.maxBytes] even if the server sends more.
@@ -84,68 +87,114 @@ class HttpProxyMeasurementSource(
     }
     private val cancelled = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
-    private val active: MutableSet<Socket> = Collections.synchronizedSet(LinkedHashSet())
+    private val active: MutableSet<Call> = Collections.synchronizedSet(LinkedHashSet())
     private val watchdogLazy = lazy {
         ScheduledThreadPoolExecutor(1) { r -> Thread(r, "netlab-http-watchdog").apply { isDaemon = true } }
             .apply { removeOnCancelPolicy = true }
     }
     private val watchdog: ScheduledExecutorService by watchdogLazy
 
-    /** Number of sockets currently open (for tests and leak diagnostics). */
+    /** Number of calls (connections) currently open (for tests and leak diagnostics). */
     val openConnectionCount: Int get() = active.size
 
     private class Cancelled : IOException("cancelled")
     private class HttpResponse(val code: Int, val contentLength: Long?, val body: InputStream)
-    /** [raw] is the TCP socket (closed to abort I/O); [io] is what is read/written (raw or its TLS wrapper). */
-    private class Opened(val raw: Socket, val io: Socket)
+
+    /**
+     * One request/response exchange. Registered in [active] and armed with its deadline watchdog
+     * BEFORE any blocking operation; [raw] is published the moment the socket object exists (before
+     * connect), [ssl] the moment the TLS wrapper exists (before the handshake). [abort] (watchdog or
+     * [cancel], any thread) closes the raw TCP socket first, which unblocks SOCKS/TCP connect, TLS
+     * handshake, request write, header/body read and upload write, then closes the SSLSocket.
+     */
+    private class Call {
+        @Volatile var raw: Socket? = null
+        @Volatile var ssl: SSLSocket? = null
+        val aborted = AtomicBoolean(false)
+        val deadlineFired = AtomicBoolean(false)
+        fun abort() {
+            aborted.set(true)
+            raw?.let { runCatching { it.close() } }
+            ssl?.let { runCatching { it.close() } }
+        }
+    }
 
     // ------------------------------------------------------------------ plumbing
 
-    /** Opens a socket (through SOCKS unless overridden), registered for cancel/close. */
-    private fun connect(timeoutMs: Int): Opened {
-        if (cancelled.get() || closed.get()) throw Cancelled()
+    private fun remainingMs(deadlineNanos: Long): Int =
+        ((deadlineNanos - System.nanoTime()) / 1_000_000).coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
+
+    /** Throws if the call was aborted (deadline or cancel) - checked after publishing each socket. */
+    private fun checkAlive(call: Call) {
+        if (call.deadlineFired.get()) throw SocketTimeoutException("deadline")
+        if (call.aborted.get() || cancelled.get() || closed.get()) throw Cancelled()
+    }
+
+    /**
+     * Opens the connection for [call] (through SOCKS unless overridden; TLS for https). Every
+     * blocking step here (SOCKS/TCP connect, TLS handshake) is already covered by the call's
+     * watchdog and by [cancel], because the sockets are published on [call] before they block.
+     */
+    private fun open(call: Call, deadlineNanos: Long): Socket {
         val host = base.host
         val port = if (base.port > 0) base.port else base.defaultPort
         val viaSocks = proxyOverride == null
         val raw = Socket(proxyOverride ?: Proxy(Proxy.Type.SOCKS, InetSocketAddress(socksHost, socksPort)))
-        active += raw
+        call.raw = raw
+        checkAlive(call)
+        // Unresolved => the SOCKS server resolves the name (remote DNS, through the tunnel).
+        raw.connect(
+            if (viaSocks) InetSocketAddress.createUnresolved(host, port) else InetSocketAddress(host, port),
+            remainingMs(deadlineNanos),
+        )
+        raw.soTimeout = remainingMs(deadlineNanos)
+        raw.tcpNoDelay = true
+        checkAlive(call)
+        if (base.protocol != "https") return raw
+        // TLS settings are unchanged: platform default trust (SSLSocketFactory.getDefault()), SNI from
+        // the host name, endpoint identification "HTTPS", plus an explicit hostname verification.
+        val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(raw, host, port, true) as SSLSocket
+        call.ssl = ssl
+        checkAlive(call)
+        ssl.sslParameters = ssl.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
+        ssl.startHandshake()
+        if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, ssl.session)) {
+            throw IOException("TLS hostname verification failed for $host")
+        }
+        checkAlive(call)
+        return ssl
+    }
+
+    /**
+     * Runs [block] on a fresh connection with a wall-clock deadline of [deadlineMs] that covers the
+     * WHOLE call: the watchdog is scheduled and the call registered for [cancel] before the first
+     * blocking operation (SOCKS/TCP connect), so it also bounds the TLS handshake, the request write,
+     * response headers, body, upload and download. Always closes the sockets. A deadline abort is
+     * reported as [SocketTimeoutException].
+     */
+    private inline fun <T> exchange(deadlineMs: Long, block: (Socket) -> T): T {
+        if (cancelled.get() || closed.get()) throw Cancelled()
+        val t = deadlineMs.coerceIn(1, Int.MAX_VALUE.toLong())
+        val deadlineNanos = System.nanoTime() + t * 1_000_000
+        val call = Call()
+        active += call
+        val task = try {
+            watchdog.schedule({ call.deadlineFired.set(true); call.abort() }, t, TimeUnit.MILLISECONDS)
+        } catch (e: Throwable) {
+            active -= call; throw e
+        }
         try {
             if (cancelled.get()) throw Cancelled()
-            // Unresolved => the SOCKS server resolves the name (remote DNS, through the tunnel).
-            raw.connect(if (viaSocks) InetSocketAddress.createUnresolved(host, port) else InetSocketAddress(host, port), timeoutMs)
-            raw.soTimeout = timeoutMs
-            raw.tcpNoDelay = true
-            if (base.protocol != "https") return Opened(raw, raw)
-            val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(raw, host, port, true) as SSLSocket
-            ssl.sslParameters = ssl.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
-            ssl.startHandshake()
-            if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, ssl.session)) {
-                throw IOException("TLS hostname verification failed for $host")
+            return block(open(call, deadlineNanos))
+        } catch (e: IOException) {
+            if (e !is Cancelled && call.deadlineFired.get() && !cancelled.get()) {
+                throw SocketTimeoutException("deadline of $t ms reached").apply { initCause(e) }
             }
-            return Opened(raw, ssl)
-        } catch (e: Throwable) {
-            release(raw); throw e
-        }
-    }
-
-    private fun release(s: Socket) {
-        active -= s
-        runCatching { s.close() }
-    }
-
-    /** Runs [block] on a fresh socket with a wall-clock watchdog at [deadlineMs]; always closes the socket. */
-    private inline fun <T> exchange(deadlineMs: Long, block: (Socket) -> T): T {
-        val t = deadlineMs.coerceIn(1, Int.MAX_VALUE.toLong())
-        val o = connect(t.toInt())
-        // Closing the raw TCP socket aborts a read/write blocked on it (plain or TLS).
-        val task = watchdog.schedule({ runCatching { o.raw.close() } }, t, TimeUnit.MILLISECONDS)
-        try {
-            return block(o.io)
+            throw e
         } finally {
             task.cancel(false)
-            if (o.io !== o.raw) runCatching { o.raw.close() } // never wait on a TLS close_notify
-            runCatching { o.io.close() }
-            release(o.raw)
+            call.abort() // raw first: never wait on a TLS close_notify
+            active -= call
         }
     }
 
@@ -296,7 +345,7 @@ class HttpProxyMeasurementSource(
         } finally {
             stop.set(true)
             // Abort a loaded-RTT probe still in flight so the join below is prompt.
-            synchronized(active) { active.toList() }.forEach { release(it) }
+            synchronized(active) { active.toList() }.forEach { it.abort() }
             sampler.interrupt(); prober?.interrupt()
             sampler.join(1_000); prober?.join(LOADED_PROBE_TIMEOUT_MS + 500)
         }
@@ -318,7 +367,7 @@ class HttpProxyMeasurementSource(
 
     override fun cancel() {
         cancelled.set(true)
-        synchronized(active) { active.toList() }.forEach { release(it) }
+        synchronized(active) { active.toList() }.forEach { it.abort() }
     }
 
     override fun close() {

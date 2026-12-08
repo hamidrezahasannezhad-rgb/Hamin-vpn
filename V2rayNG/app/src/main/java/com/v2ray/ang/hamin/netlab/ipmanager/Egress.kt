@@ -48,11 +48,11 @@ data class EgressObservation(
 }
 
 enum class EgressStability {
-    /** Same egress over >= N distinct reconnect sessions (and no differing value in the window). */
+    /** The representatives (latest observation) of the last N distinct reconnect sessions all report the same egress. */
     STATIC_VERIFIED,
     /** Fewer than N distinct sessions observed so far. */
     INSUFFICIENT_OBSERVATIONS,
-    /** Different egress addresses were seen across sessions. */
+    /** The representatives of the last N sessions do not all agree (egress changed between reconnects). */
     CHANGING,
 }
 
@@ -61,8 +61,17 @@ data class EgressVerdict(
     val family: IpFamily,
     val stability: EgressStability,
     val distinctSessions: Int,
+    /** Distinct egress addresses among the window's session representatives (decides the verdict). */
     val addresses: Set<String>,
     val explanation: String,
+    /** Session ids of the window, oldest -> newest (by representative time, then session id). */
+    val windowSessions: List<String> = emptyList(),
+    /**
+     * Diagnostics only (never decide [stability]): sessions in the window whose own observations
+     * reported more than one address, e.g. "s2: 1.2.3.4 -> 5.6.7.8". The session's LATEST
+     * observation is what counts for the verdict.
+     */
+    val intraSessionChanges: List<String> = emptyList(),
 ) {
     /** The UI may show a "Static IP" label only when this is true. */
     val mayLabelStatic: Boolean get() = stability == EgressStability.STATIC_VERIFIED
@@ -71,8 +80,20 @@ data class EgressVerdict(
 /**
  * Decides whether a profile has a static egress. A fixed server/endpoint address does NOT imply a
  * fixed egress (CDN fronting, WARP/Cloudflare pools, carrier NAT), so the label is earned only from
- * observations: the last [requiredSessions] distinct reconnect sessions must all report the same
- * egress for that IP family.
+ * observations.
+ *
+ * Aggregation (review fix 3):
+ * 1. keep observations of this exact (engine, profileId) and IP family;
+ * 2. sort them by [EgressObservation.observedAtEpochMillis] with a deterministic tie-break
+ *    ([OBSERVATION_ORDER]: time, ip, source, session id);
+ * 3. each connectionSessionId is represented by its LATEST observation (its settled egress);
+ * 4. sessions are ordered by their representative ([SESSION_ORDER]: time, then session id) and the
+ *    last [requiredSessions] of them form the window;
+ * 5. the verdict is computed ONLY from the window's representatives: all equal -> STATIC_VERIFIED,
+ *    any difference -> CHANGING, fewer than N sessions -> INSUFFICIENT_OBSERVATIONS.
+ * Earlier observations inside a session (e.g. the egress moved while the tunnel was settling) are
+ * reported in [EgressVerdict.intraSessionChanges] but do not decide the verdict. The result never
+ * depends on the order of the input list.
  */
 class StaticEgressVerifier(private val requiredSessions: Int = 3) {
     init { require(requiredSessions >= 2) { "need at least 2 reconnects to call anything static" } }
@@ -80,33 +101,41 @@ class StaticEgressVerifier(private val requiredSessions: Int = 3) {
     fun verdict(profile: ProfileRef, family: IpFamily, observations: List<EgressObservation>): EgressVerdict {
         val relevant = observations
             .filter { it.profile.profileId == profile.profileId && it.profile.engine == profile.engine && it.family == family }
-        // Latest observation per session: each session's observations are sorted by time with a
-        // deterministic tie-break (OBSERVATION_ORDER) BEFORE taking the last one, so the result never
-        // depends on the order of the input list. Then the most recent N sessions (ties broken by
-        // session id) form the window.
-        val perSession = relevant.groupBy { it.connectionSessionId }
-            .map { (_, v) -> v.sortedWith(OBSERVATION_ORDER).last() }
-            .sortedWith(compareBy<EgressObservation> { it.observedAtEpochMillis }.thenBy { it.connectionSessionId })
-        val window = perSession.takeLast(requiredSessions)
-        val inWindowAll = relevant.filter { o -> window.any { it.connectionSessionId == o.connectionSessionId } }
-        val addrs = inWindowAll.map { it.ip }.toSet()
+            .sortedWith(OBSERVATION_ORDER)
+        // groupBy keeps the (sorted) encounter order inside each group, so last() is the latest.
+        val bySession = relevant.groupBy { it.connectionSessionId }
+        val representatives = bySession.values.map { it.last() }.sortedWith(SESSION_ORDER)
+        val window = representatives.takeLast(requiredSessions)
+        val addrs = window.map { it.ip }.toSet()
         val stability = when {
             addrs.size > 1 -> EgressStability.CHANGING
             window.size < requiredSessions -> EgressStability.INSUFFICIENT_OBSERVATIONS
             else -> EgressStability.STATIC_VERIFIED
         }
+        val intra = window.mapNotNull { rep ->
+            val ips = bySession.getValue(rep.connectionSessionId).map { it.ip }
+            val changes = ips.zipWithNext().count { (x, y) -> x != y }
+            if (changes == 0) null else "${rep.connectionSessionId}: " + ips.fold(mutableListOf<String>()) { acc, ip ->
+                if (acc.lastOrNull() != ip) acc += ip; acc
+            }.joinToString(" -> ")
+        }
         val why = when (stability) {
             EgressStability.STATIC_VERIFIED -> "Same egress ${addrs.single()} on the last $requiredSessions reconnects."
             EgressStability.INSUFFICIENT_OBSERVATIONS -> "Only ${window.size} of $requiredSessions reconnect observations so far; not labelled static."
-            EgressStability.CHANGING -> "Egress changed across reconnects: ${addrs.joinToString()}."
-        }
-        return EgressVerdict(profile, family, stability, window.size, addrs, why)
+            EgressStability.CHANGING -> "Egress changed across reconnects: ${window.joinToString { it.ip }}."
+        } + if (intra.isEmpty()) "" else " Changed within a session (diagnostic only): ${intra.joinToString("; ")}."
+        return EgressVerdict(profile, family, stability, window.size, addrs, why,
+            window.map { it.connectionSessionId }, intra)
     }
 
     companion object {
-        /** Time first; equal timestamps are ordered by ip, then source, so "latest" is deterministic. */
+        /** Time first; equal timestamps are ordered by ip, source, then session id, so sorting is total and deterministic. */
         internal val OBSERVATION_ORDER: Comparator<EgressObservation> =
             compareBy<EgressObservation> { it.observedAtEpochMillis }.thenBy { it.ip }.thenBy { it.source }
+                .thenBy { it.connectionSessionId }
+        /** Orders session representatives: representative time, then session id. */
+        internal val SESSION_ORDER: Comparator<EgressObservation> =
+            compareBy<EgressObservation> { it.observedAtEpochMillis }.thenBy { it.connectionSessionId }
     }
 }
 

@@ -271,6 +271,76 @@ class IpManagerTest {
         assertEquals(EgressStability.STATIC_VERIFIED, verdicts.single().stability) // tie-break by session id: sa < sb, sa drops out
     }
 
+    // ---------- Static egress: regression tests for review fix 3 (session representatives) ----------
+
+    private fun assertSameUnderReorderings(o: List<EgressObservation>, seeds: Int = 200): com.v2ray.ang.hamin.netlab.ipmanager.EgressVerdict {
+        val v = StaticEgressVerifier(3)
+        val reference = v.verdict(p, IpFamily.V4, o)
+        val orders = if (o.size <= 7) permutations(o) else emptyList()
+        val shuffles = (0 until seeds).map { o.shuffled(java.util.Random(it.toLong())) }
+        for (x in orders + shuffles + listOf(o.reversed())) {
+            val got = v.verdict(p, IpFamily.V4, x)
+            assertEquals(reference, got, "verdict differs for input order ${x.map { it.connectionSessionId + "@" + it.observedAtEpochMillis }}")
+            assertEquals(reference.windowSessions, got.windowSessions)
+        }
+        return reference
+    }
+
+    @Test
+    fun fix3_ipChangesWithinASessionThenStabilisesIsStaticWhenRepresentativesAgree() {
+        // Each session's egress moves while the tunnel settles, then settles on A. Only the latest
+        // observation of each session (all A) decides the verdict; the early B/C are diagnostics.
+        val a = "104.28.1.1"; val b = "104.28.9.7"; val c = "104.28.5.5"
+        val o = listOf(
+            obs(b, "s1", 10), obs(a, "s1", 11),
+            obs(c, "s2", 20), obs(b, "s2", 21), obs(a, "s2", 22),
+            obs(a, "s3", 30),
+        )
+        val verdict = assertSameUnderReorderings(o)
+        assertEquals(EgressStability.STATIC_VERIFIED, verdict.stability)
+        assertEquals(setOf(a), verdict.addresses)
+        assertEquals(listOf("s1", "s2", "s3"), verdict.windowSessions)
+        assertEquals(listOf("s1: $b -> $a", "s2: $c -> $b -> $a"), verdict.intraSessionChanges)
+    }
+
+    @Test
+    fun fix3_stableIpAcrossSessionsIsStatic() {
+        val a = "104.28.1.1"
+        val o = listOf(obs(a, "s1", 10), obs(a, "s1", 15), obs(a, "s2", 20), obs(a, "s3", 30), obs(a, "s3", 31))
+        val verdict = assertSameUnderReorderings(o)
+        assertEquals(EgressStability.STATIC_VERIFIED, verdict.stability)
+        assertEquals(listOf("s1", "s2", "s3"), verdict.windowSessions)
+        assertTrue(verdict.intraSessionChanges.isEmpty())
+    }
+
+    @Test
+    fun fix3_changedIpBetweenSessionsIsNotStatic() {
+        // Every session is internally stable, but s2 settled on a different egress.
+        val a = "104.28.1.1"; val b = "104.28.9.7"
+        val o = listOf(obs(a, "s1", 10), obs(a, "s1", 11), obs(b, "s2", 20), obs(b, "s2", 21), obs(a, "s3", 30))
+        val verdict = assertSameUnderReorderings(o)
+        assertEquals(EgressStability.CHANGING, verdict.stability)
+        assertFalse(verdict.mayLabelStatic)
+        assertEquals(setOf(a, b), verdict.addresses)
+        // An older session that agrees does not rescue a window that disagrees.
+        val older = listOf(obs(a, "s0", 1)) + o
+        assertEquals(EgressStability.CHANGING, assertSameUnderReorderings(older).stability)
+    }
+
+    @Test
+    fun fix3_verdictAndSessionOrderAreIdenticalUnderSeededShufflesOfALargeInput() {
+        // 6 sessions x 4 observations, intra-session churn, equal timestamps across sessions.
+        val a = "104.28.1.1"; val b = "104.28.9.7"
+        val o = (1..6).flatMap { k ->
+            val sid = "s$k"; val t = k * 10L
+            listOf(obs(b, sid, t), obs(a, sid, t + 1), obs(b, sid, t + 2), obs(a, sid, t + 5))
+        } + obs(a, "s7", 65) /* same instant as s6's representative: tie-broken by session id */
+        val verdict = assertSameUnderReorderings(o, seeds = 500)
+        assertEquals(EgressStability.STATIC_VERIFIED, verdict.stability)
+        assertEquals(listOf("s5", "s6", "s7"), verdict.windowSessions)
+        assertEquals(2, verdict.intraSessionChanges.size)
+    }
+
     // ---------- Service compatibility ----------
 
     private class ScriptedProbe(
