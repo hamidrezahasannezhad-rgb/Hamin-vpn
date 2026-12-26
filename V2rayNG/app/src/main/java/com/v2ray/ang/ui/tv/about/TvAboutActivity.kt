@@ -76,9 +76,8 @@ private enum class AboutAction(val title: Int, val icon: Int, val summary: Int? 
     // cannot list it; its AGPL-3.0 notice and source link live here instead.
     AetherCore(R.string.title_aether_core, R.drawable.license_24px, R.string.summary_aether_core),
     Translators(R.string.title_translators, R.drawable.ic_translate_24dp),
-    Feedback(R.string.title_pref_feedback, R.drawable.ic_feedback_24dp),
-    // PattNG: the Telegram channel is in the main drawer, in the place of upstream's Promotion.
-    Privacy(R.string.title_privacy_policy, R.drawable.ic_privacy_24dp)
+    Feedback(R.string.title_pref_feedback, R.drawable.ic_feedback_24dp)
+    // HAMIN: the PATNG privacy policy row is removed (same reason as AboutActivity; no HAMIN policy exists yet).
 }
 
 @Composable
@@ -117,7 +116,6 @@ private fun TvAboutScreen(viewModel: AboutViewModel, onBack: () -> Unit, onTrans
                             AboutAction.AetherCore -> viewModel.openAetherCoreUrl(context)
                             AboutAction.Translators -> onTranslators()
                             AboutAction.Feedback -> viewModel.openIssuesUrl(context)
-                            AboutAction.Privacy -> viewModel.openPrivacyPolicyUrl(context)
                         }
                     }.padding(16.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
