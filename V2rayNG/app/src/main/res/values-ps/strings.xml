@@ -277,17 +277,12 @@
     <string name="summary_pref_group_all_display">د ګډون د ټولو ډلو پروفایلونه په یوه ټب کې یوځای کوي.</string>
     <string name="title_pref_feedback">نظر</string>
     <string name="summary_pref_feedback">په GitHub کې د ښه والي وړاندیز وکړئ یا ستونزې راپور کړئ</string>
-    <string name="summary_pref_tg_group">د ټلګرام ډلې سره یوځای شئ</string>
-    <string name="toast_tg_app_not_found">د ټلګرام اپ ونه موندل شو</string>
     <string name="title_privacy_policy">د محرمیت تګلاره</string>
     <string name="title_qr_code">QR کوډ</string>
     <string name="title_about">په اړه</string>
     <string name="title_source_code">سرچینه کوډ</string>
     <string name="title_oss_license">د خلاصې سرچینې جوازونه</string>
     <string name="title_translators">ژباړونکي</string>
-    <string name="title_tg_channel">د ټلګرام چینل</string>
-    <string name="title_donate">مالي ملاتړ</string>
-    <string name="title_pref_promotion">ترویج</string>
     <string name="title_pref_auto_update_subscription">ګډونونه په اتوماتيک ډول تازه کول</string>
     <string name="summary_pref_auto_update_subscription">ستاسو ګډونونه په شالید کې په ټاکلو واټنونو کې په اتوماتيک ډول تازه کوي. د وسیلې پورې اړه لري، ښايي دا ځانګړتیا تل کار ونه کړي</string>
     <string name="title_pref_auto_update_interval">د اتوماتيک تازه کولو واټن (دقیقې؛ لږ تر لږه 15)</string>
