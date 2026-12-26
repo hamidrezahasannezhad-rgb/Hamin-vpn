@@ -108,6 +108,9 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            // Keep libgojni.so unstripped so the APK copy matches the source-built Xray AAR byte for byte
+            // (CI check step); matches the pre-P85 baseline behavior.
+            keepDebugSymbols += "**/libgojni.so"
         }
     }
 
@@ -195,7 +198,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.core)
 
-    // QR Code: CameraX + ZXing
+    // QR Code: CameraX and ZXing
     implementation(libs.camerax.core)
     implementation(libs.camerax.camera2)
     implementation(libs.camerax.lifecycle)
