@@ -62,6 +62,8 @@ jobs:
           open(p,'w',encoding='utf-8').write(''.join(out))
           PY
           git add README.md "$MS"
+          git checkout HEAD -- .github/workflows/build.yml .github/workflows/test.yml .github/workflows/fastlane.yml
+          git add .github/workflows/build.yml .github/workflows/test.yml .github/workflows/fastlane.yml
           git submodule update --init --recursive
           python3 - <<'PY'
           import re
@@ -101,6 +103,7 @@ jobs:
           - Aether and hev file-content manifests regenerated from the pinned checkouts and their sha256 values updated in ci/pins.env.
           - Conflict README.md: kept HAMIN's README (no upstream donation/Telegram promotion); only the upstream base reference was updated to P85.
           - Conflict MainScreen.kt: took the P85 screen (new SubscriptionUpdateDialog state and UpdateSubscriptionsMore action) and re-applied the HAMIN removal of the Donate button/dialog and its callbacks.
+          - Upstream .github/workflows/build.yml, test.yml and fastlane.yml changes are NOT taken: HAMIN keeps its own manually-triggered-only copies (hygiene rule: no automatic upstream publishing workflows).
           - build workflow: removed the line-10 sed insertion of ndkVersion (P85's app/build.gradle.kts sets it from the NDK_VERSION property and defaults to the pinned NDK 30.0.16248370); the APK build passes -PNDK_VERSION from ci/pins.env.
           - No rebrand, no release, no applicationId/signing change.
           MD
@@ -109,6 +112,7 @@ jobs:
 
           - resolves README.md (keep HAMIN README, update upstream base to P85)
           - resolves MainScreen.kt (P85 screen plus HAMIN donate removal)
+          - keeps HAMIN's workflow files instead of upstream workflow edits
           - updates pins: Xray/Aether/hev submodule commits, patched Xray module hash
           - regenerates Aether and hev content manifests"
           git push origin HEAD:hamin/upgrade-p85
