@@ -15,7 +15,7 @@ on:
         options: [strict, bootstrap]
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: hamin-build
@@ -350,3 +350,14 @@ jobs:
           {
             echo "runner_image_os=${ImageOS:-unknown}"; echo "runner_image_version=${ImageVersion:-unknown}"
           }
+
+      - name: Commit regenerated verification metadata to the branch
+        run: |
+          set -euo pipefail
+          git config user.name hamin-bootstrap
+          git config user.email hamin-bootstrap@users.noreply.github.com
+          git add V2rayNG/gradle/verification-metadata.xml
+          if git diff --cached --quiet; then echo "metadata unchanged"; exit 0; fi
+          git commit -m "Gradle verification metadata for P85 toolchain (AGP 9.5.3, Kotlin 2.5.0, Compose BOM 2026.12.00)"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+          git log -1 --format='%H %s'
