@@ -253,14 +253,12 @@ class MainViewModel(
                 if (testRequests.completeCurrent(event.requestId)) resetTestStatus()
             }
 
-            is MainServiceEvent.MeasureConfigCancelled -> {
-                if (testRequests.completeBulk(event.requestId) != null) {
-                    cancelPendingTestResults()
-                    resetTestStatus()
-                }
-            }
+            is MainServiceEvent.MeasureConfigCancelled -> onTestsFinished(event.requestId, cancelled = true)
 
             MainServiceEvent.ServersChanged -> setupGroupTab(forceRefresh = true)
+            MainServiceEvent.SubUpdateFinish -> {
+                setupGroupTab(forceRefresh = true)
+            }
         }
     }
 
@@ -360,13 +358,11 @@ class MainViewModel(
             MainAction.RefreshGroups -> setupGroupTab(forceRefresh = true)
             MainAction.TestAllServers -> testAllRealPing(true)
             MainAction.TestRealAllServers -> testAllRealPing()
-            MainAction.CancelTesting -> cancelAllPing()
             MainAction.RemoveAllServers -> removeAllServerAsync()
             MainAction.RemoveDuplicateServers -> removeDuplicateServerAsync()
             MainAction.RemoveInvalidServers -> removeInvalidServerAsync()
             MainAction.SortByTestResults -> sortByTestResultsAsync()
-            MainAction.UpdateSubscriptions -> updateSubscriptions()
-            is MainAction.UpdateGroupSubscription -> updateSubscriptions(action.groupId)
+            MainAction.UpdateSubscriptions -> updateSubscriptionsOnly(uiState.value.selectedGroupId.ifEmpty { null })
             MainAction.ExportAll -> exportAllAsync()
             is MainAction.SelectGroup -> subscriptionIdChanged(action.groupId)
             is MainAction.SelectServer -> updateSelectedGuid(action.guid)
@@ -458,7 +454,12 @@ class MainViewModel(
         val loadMutex = groupLoadMutexes.computeIfAbsent(groupId) { Mutex() }
         return loadMutex.withLock {
             if (!forceRefresh) {
-                cacheMutex.withLock { groupDataCache[groupId]?.let { return@withLock it } }
+                // PattNG: as a reading, with how many of the group's moves were settled when it was cached, and the number of
+                // the reading it is, as [filterConfig] takes it.
+                val cached = cacheMutex.withLock {
+                    groupDataCache[groupId]?.let { GroupReading(it, settledMoves.getOrDefault(groupId, 0), readingNumbers.getOrDefault(groupId, 0)) }
+                }
+                if (cached != null) return@withLock cached
             }
             val servers = buildServersCache(getServerGuidList(groupId))
             currentCoroutineContext().ensureActive()
@@ -689,13 +690,14 @@ class MainViewModel(
         }
     }
 
-
-
-    private fun updateSubscriptions(subId: String = uiState.value.selectedGroupId) {
-        SubscriptionUpdateViewModel(app).updateSubscriptions(
+    fun updateSubscriptionsOnly(subId: String? = null) {
+        SubscriptionUpdateViewModel(app).updateSubscriptionsOnly(
             subId = subId,
             onLoadingStateChanged = { loading -> setLoading(loading) },
-            onUpdated = { setupGroupTab(forceRefresh = true) }
+            onUpdated = {
+                onAction(MainAction.RefreshGroups)
+                refreshSelectedGuid()
+            }
         )
     }
 
@@ -977,7 +979,8 @@ class MainViewModel(
      * [groupId] as stored then, see [moveServerInGroup], so that a profile an update stored, or a removal took
      * away, meanwhile is not undone, and makes it in the group's cached list too, under the group's load lock, see
      * [loadGroup]: a reading of the group comes before the move is stored or after it is cached, so the cached list stays
-     * the stored one; and counts it settled, see [settledMoves]. Whether the storage took it.
+     * the stored one; and counts it settled, see [settledMoves]; then drops the cached list of every group, whose order
+     * it changes. Whether the storage took it.
      */
     private suspend fun storeMove(groupId: String, fromGuid: String, toGuid: String): Boolean =
         groupLoadMutexes.computeIfAbsent(groupId) { Mutex() }.withLock {
@@ -994,6 +997,11 @@ class MainViewModel(
                 settledMoves.merge(groupId, 1, Int::plus)
             }
             moved
+        }.also {
+            // Let an in-flight All preload finish before invalidating its old order.
+            groupLoadMutexes[""]?.withLock {
+                cacheMutex.withLock { groupDataCache.remove("") }
+            }
         }
 
     // ---------- Testing ----------
@@ -1080,8 +1088,10 @@ class MainViewModel(
         testCurrentServerRealPingService(requestId)
     }
 
-    private fun onTestsFinished(requestId: String) {
+    private fun onTestsFinished(requestId: String, cancelled: Boolean = false) {
         if (testRequests.completeBulk(requestId) == null) return
+        // The service may have saved results that the UI hasn't flushed yet.
+        if (cancelled) cancelPendingTestResults()
         resetTestStatus()
         viewModelScope.launch(ioDispatcher) {
             cacheMutex.withLock { groupDataCache.clear() }
@@ -1214,7 +1224,6 @@ class MainViewModel(
         subscriptionId: String,
         updateUI: Boolean
     ): Pair<Int, Int> = dataSource.importBatchConfig(server, subscriptionId, updateUI)
-
 
 
     private fun shareNonCustomConfigsToClipboard(guids: List<String>): Int =

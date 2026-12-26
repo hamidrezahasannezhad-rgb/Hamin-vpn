@@ -113,7 +113,7 @@ object HttpUtil {
      * @return The content of the URL as a string.
      */
     fun getUrlContent(request: UrlContentRequest): String? {
-        val url = request.url ?: return null
+        val url = request.url?.toHttpUrlOrNull() ?: return null
         val client = buildOkHttpClient(request.timeout, request.httpPort, request.proxyUsername, request.proxyPassword, followRedirects = true)
         val requestBuilder = Request.Builder()
             .url(url)
@@ -176,8 +176,8 @@ object HttpUtil {
             val targetUrl = currentUrl.toHttpUrl()
             val sameOrigin =
                 targetUrl.scheme == originalUrl.scheme &&
-                targetUrl.host == originalUrl.host &&
-                targetUrl.port == originalUrl.port
+                        targetUrl.host == originalUrl.host &&
+                        targetUrl.port == originalUrl.port
 
             if (sameOrigin) {
                 applyEmbeddedBasicAuthHeader(currentUrl, requestBuilder)

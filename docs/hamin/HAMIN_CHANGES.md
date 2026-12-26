@@ -26,3 +26,15 @@ Upstream base: patterniha/PattNG tag 2.4.4-P78, commit 79e2b783a692e8926a2060bfa
 
 Not changed: app name (PattNG), applicationId (com.patterniha.pattng / .fdroid), translations other than removing the unused promotional strings in item 8, VPN/proxy features and protocols, Aether submodule, any submodule pointer, licences and attribution, upstream build scripts.
 App source and UI changed only by items 5, 7, 8, 11, 12, 13 and 14 (removal of donation/promotion, own Source/Feedback links, disabled update checker, removed privacy-policy and wiki links). Items 6, 9, 10 and 15 touch only README, store metadata and issue templates.
+
+## MISSION-01 (2026-12-26): merge upstream PattNG 2.4.7-P85
+
+- Merged upstream PattNG tag 2.4.7-P85 (68caae91c68520788e21d32d9db7fc5fbfd31e6f) in one merge commit; P78 baseline branch/tag kept.
+- Pins updated to the P85 submodule commits: AndroidLibXrayLite a1798debab5fd3764025357604fa988022dedf41, Aether 84b2eb3c1a7d8f6135c5b1d40bb71baa0ecfaa6c (2.5.4), hev-socks5-tunnel 74a76b9eca60f34b72f333f8664d353a0c9adf20.
+- Patched Xray module updated to github.com/patterniha/xray-core v0.0.0-20261222204406-9af0f0cd3a00 with its go.sum h1 hash.
+- Aether and hev file-content manifests regenerated from the pinned checkouts and their sha256 values updated in ci/pins.env.
+- Conflict README.md: kept HAMIN's README (no upstream donation/Telegram promotion); only the upstream base reference was updated to P85.
+- Conflict MainScreen.kt: took the P85 screen (new SubscriptionUpdateDialog state and UpdateSubscriptionsMore action) and re-applied the HAMIN removal of the Donate button/dialog and its callbacks.
+- Upstream .github/workflows/build.yml, test.yml and fastlane.yml changes are NOT taken: HAMIN keeps its own manually-triggered-only copies (hygiene rule: no automatic upstream publishing workflows).
+- build workflow: removed the line-10 sed insertion of ndkVersion (P85's app/build.gradle.kts sets it from the NDK_VERSION property and defaults to the pinned NDK 30.0.16248370); the APK build passes -PNDK_VERSION from ci/pins.env.
+- No rebrand, no release, no applicationId/signing change.
