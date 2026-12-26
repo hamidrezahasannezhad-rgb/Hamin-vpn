@@ -42,14 +42,13 @@ jobs:
             git show ":1:$f" > "$d.base" 2>/dev/null || true
           done < /tmp/prep/conflict-list.txt
           git merge --abort || true
-          cp /tmp/prep/merge.log /tmp/prep/merge.conflicts.log 2>/dev/null || true
-          tar --exclude=.git -czf /tmp/prep/repo.tgz .
-          tar -czf /tmp/prep/prep.tgz -C /tmp prep
-          ls -la /tmp/prep
+          tar --exclude=.git -czf /tmp/repo.tgz .
+          tar -czf /tmp/prep.tgz -C /tmp prep
+          ls -la /tmp/prep /tmp/prep.tgz /tmp/repo.tgz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: hamin-prep
           path: |
-            /tmp/prep/prep.tgz
-            /tmp/prep/repo.tgz
+            /tmp/prep.tgz
+            /tmp/repo.tgz
           retention-days: 2
