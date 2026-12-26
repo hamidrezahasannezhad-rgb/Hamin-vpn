@@ -224,6 +224,17 @@ jobs:
           echo "KS_PASS=$pw" >> "$GITHUB_ENV"
           keytool -list -v -keystore "$RUNNER_TEMP/test.p12" -storepass "$pw" | grep -E "SHA256:" | head -1 | tee "$RUNNER_TEMP/test-cert-sha256.txt"
 
+      - name: Free disk space before Gradle (native builds are already staged)
+        run: |
+          set -x
+          df -h /
+          sudo rm -rf aether/target hev-socks5-tunnel/build \
+            /home/runner/work/_temp/cargo /home/runner/work/_temp/rustup \
+            /home/runner/.cache/go-build /home/runner/go/pkg "$RUNNER_TEMP"/goaux \
+            libs libs-aether libs-psiphon libs-pt
+          du -sh ./* 2>/dev/null | sort -h | tail -10 || true
+          df -h /
+
       - name: Unit tests + build (strict dependency verification)
         if: inputs.gradle_mode == 'strict'
         working-directory: V2rayNG
