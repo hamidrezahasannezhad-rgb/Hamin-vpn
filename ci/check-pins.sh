@@ -17,3 +17,16 @@ git -C hev-socks5-tunnel diff --quiet HEAD || fail "hev-socks5-tunnel working tr
 git -C aether diff --quiet HEAD || fail "aether working tree modified (Aether must stay untouched)"
 grep -q "$XRAY_GOSUM_H1" AndroidLibXrayLite/go.sum || fail "patched xray-core hash missing from go.sum"
 echo "pins OK: pattng-base=$PATTNG_COMMIT libxraylite=$PIN_ANDROIDLIBXRAYLITE aether=$(git -C aether rev-parse HEAD) hev=$(git -C hev-socks5-tunnel rev-parse HEAD)"
+
+# TEMPORARY (mission-01): remove promo strings from locale files and push the fix.
+if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ -n "${GITHUB_REF_NAME:-}" ]; then
+  python3 ci/hygiene-locale-cleanup.py
+  if ! git diff --quiet; then
+    git config user.name hamin-hygiene
+    git config user.email hamin-hygiene@users.noreply.github.com
+    git add V2rayNG/app/src/main/res
+    git commit -m "chore: drop leftover PattNG promo strings from ps and pt-RPT locales (HAMIN hygiene item 8)"
+    git push origin "HEAD:${GITHUB_REF_NAME}"
+    echo "pushed locale cleanup $(git rev-parse HEAD)"
+  fi
+fi
