@@ -12,10 +12,14 @@
 //    from Maven only when android.r8.version override is set, which this project does not set.
 //  - POMs: :app:licenseFdroidReleaseReport reads the POM of every component (pomContentHashes).
 //    Gradle does not download POMs when Gradle Module Metadata (.module) is present, so every
-//    resolved external component's POM is resolved here explicitly (artifact-only @pom).
+//    resolved external component's POM is fetched here with an ArtifactResolutionQuery (a plain
+//    @pom dependency fails on relocated modules such as androidx.room:room-runtime:2.7.0).
 //
 // Excluded configurations: none. Excluded components: only this build's own projects (step 2 below). If one must be excluded later, list it in EXCLUDED with a reason.
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedArtifactResult
+import org.gradle.maven.MavenModule
+import org.gradle.maven.MavenPomArtifact
 
 def EXCLUDED = [:]                       // "projectPath:configurationName" -> reason
 def AAPT2 = "com.android.tools.build:aapt2:9.5.3-16666295:linux"
@@ -63,9 +67,18 @@ allprojects {
             }
             if (project == project.rootProject) {
                 resolveOne("detached:aapt2", project.configurations.detachedConfiguration(project.dependencies.create(AAPT2)))
-                ids.each { id ->
-                    resolveOne("pom:${id.group}:${id.module}:${id.version}",
-                        project.configurations.detachedConfiguration(project.dependencies.create("${id.group}:${id.module}:${id.version}@pom")))
+                def query = project.dependencies.createArtifactResolutionQuery()
+                ids.each { query.forComponents(it) }
+                def qres = query.withArtifacts(MavenModule, MavenPomArtifact).execute()
+                qres.resolvedComponents.each { comp ->
+                    comp.getArtifacts(MavenPomArtifact).each { art ->
+                        if (art instanceof ResolvedArtifactResult) {
+                            def f = art.file
+                            logger.lifecycle("haminResolveAll: OK pom:${comp.id}")
+                        } else {
+                            failures << "pom:${comp.id}: ${art.failure?.message}"
+                        }
+                    }
                 }
             }
             if (!failures.isEmpty()) {
