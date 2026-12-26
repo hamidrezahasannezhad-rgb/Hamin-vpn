@@ -1,122 +1,352 @@
+# HAMIN-VPN pinned baseline build (private repo, manual trigger only). Not fully reproducible: see docs/hamin/HAMIN_CHANGES.md item 18.
+# Job 1 builds libv2ray.aar from pinned source (patched Xray). Job 2 builds PattNG APKs with THAT AAR,
+# runs the unit tests against it, signs with a ephemeral TEST key generated inside the run (no repo secrets), and records checksums.
+# Nothing is published: no release, no GPG signing, artifacts stay inside this private repo.
 name: HAMIN baseline build
 
 on:
   workflow_dispatch:
     inputs:
       gradle_mode:
-        description: merge
+        description: "strict = enforce gradle/verification-metadata.xml; bootstrap = generate it (one-time)"
         required: true
-        default: merge
+        default: strict
         type: choice
-        options: [merge]
+        options: [strict, bootstrap]
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: hamin-build
+  cancel-in-progress: false
+
+env:
+  GOTOOLCHAIN: local
+  GOFLAGS: -mod=readonly
+  GOSUMDB: sum.golang.org
 
 jobs:
-  merge:
+  xray-aar:
+    name: Build patched Xray AAR from source
+    if: inputs.gradle_mode == 'strict'
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      aar_sha256: ${{ steps.aar.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { submodules: recursive, fetch-depth: 0 }
+
+      - name: Verify source pins
+        run: bash ci/check-pins.sh
+
+      - name: Install Go (exact, hash-checked)
+        run: |
+          source ci/pins.env
+          bash ci/install-go.sh "$GO_XRAY_VERSION" "$GO_XRAY_SHA256" "$RUNNER_TEMP/go"
+          echo "$RUNNER_TEMP/go/go/bin" >> "$GITHUB_PATH"
+          echo "$HOME/go/bin" >> "$GITHUB_PATH"
+
+      - name: Verify Go modules (no tidy, read-only)
+        working-directory: AndroidLibXrayLite
+        run: |
+          source ../ci/pins.env
+          go mod verify
+          got="$(go list -m github.com/xtls/xray-core)"
+          echo "xray module: $got"
+          [ "$got" = "$XRAY_MODULE_EXPECTED" ] || { echo "::error::Xray is not the pinned patched core"; exit 1; }
+          git diff --exit-code go.mod go.sum
+
+      - name: Install gomobile/gobind (pinned)
+        run: |
+          source ci/pins.env
+          go install golang.org/x/mobile/cmd/gomobile@"$GOMOBILE_VERSION"
+          go install golang.org/x/mobile/cmd/gobind@"$GOMOBILE_VERSION"
+          go version -m "$(command -v gomobile)" | head -5
+
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
         with:
-          fetch-depth: 0
-          submodules: recursive
-      - name: Merge upstream 2.4.7-P85 and apply resolutions
+          log-accepted-android-sdk-licenses: false
+          cmdline-tools-version: '14742923'
+          packages: 'platforms;android-37.0 build-tools;37.0.0 platform-tools'
+
+      - name: Install NDK (pinned)
+        run: |
+          source ci/pins.env
+          echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=0 --install "ndk;$NDK_XRAY"
+          grep -q "Pkg.Revision = $NDK_XRAY" "$ANDROID_HOME/ndk/$NDK_XRAY/source.properties"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_XRAY" >> "$GITHUB_ENV"
+
+      - name: Stage vendored geo data (ci/geo, sha256-checked, no network)
+        working-directory: AndroidLibXrayLite
+        run: bash ../ci/fetch-geo.sh assets
+
+      - name: Go unit tests against the patched core
+        working-directory: AndroidLibXrayLite
+        run: go test -v ./... 2>&1 | tee "$RUNNER_TEMP/go-test.log"
+
+      - name: gomobile bind
+        working-directory: AndroidLibXrayLite
+        run: |
+          gomobile init
+          gomobile bind -v -androidapi 29 -trimpath -ldflags='-s -w -buildid= -checklinkname=0' -o libv2ray.aar ./ 2>&1 | tee "$RUNNER_TEMP/gomobile-bind.log"
+          git diff --exit-code go.mod go.sum
+
+      - name: Inspect AAR (ABIs, geo hashes, module info)
+        id: aar
+        working-directory: AndroidLibXrayLite
         run: |
           set -euo pipefail
-          git config user.name hamin-bridge
-          git config user.email hamin-bridge@users.noreply.github.com
-          git remote add upstream https://github.com/patterniha/PattNG.git
-          git fetch --no-tags upstream refs/tags/2.4.7-P85:refs/tags/upstream-2.4.7-P85
-          set +e
-          git merge --no-ff --no-commit upstream-2.4.7-P85
-          rc=$?
-          set -e
-          conflicts=$(git diff --name-only --diff-filter=U | sort | tr '\n' ' ')
-          echo "merge_rc=$rc conflicts=[$conflicts]"
-          expected="README.md V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/component/MainScreen.kt "
-          [ "$conflicts" = "$expected" ] || { echo "::error::unexpected conflicts: $conflicts"; exit 1; }
-          git checkout --ours -- README.md
-          sed -i 's|PattNG tag `2.4.4-P78`, commit `79e2b783a692e8926a2060bfa4e1dafcf11cbfba` (kept unchanged as branch and tag `upstream-2.4.4-P78`)|PattNG tag `2.4.7-P85`, commit `68caae91c68520788e21d32d9db7fc5fbfd31e6f` (previous baseline P78 preserved unchanged as branch and tag `upstream-2.4.4-P78`)|' README.md
-          MS=V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/component/MainScreen.kt
-          git checkout --theirs -- "$MS"
-          python3 - "$MS" <<'PY'
-          import sys
-          p=sys.argv[1]
-          lines=open(p,encoding='utf-8').read().splitlines(keepends=True)
-          out=[]
-          for l in lines:
-              if 'var showDonate by rememberSaveable { mutableStateOf(false) }' in l: continue
-              if 'showDonate = showDonate,' in l: continue
-              if 'onDismissDonate = { showDonate = false },' in l: continue
-              if 'onCopyDonationAddress = { address -> onAction(MainAction.CopyDonationAddress(address)) },' in l: continue
-              if 'onOpenAuthorTelegram = { onAction(MainAction.OpenAuthorTelegram) }' in l:
-                  prev=out[-1]
-                  nl='\n' if prev.endswith('\n') else ''
-                  body=prev.rstrip('\n')
-                  if body.endswith(','): body=body[:-1]
-                  out[-1]=body+nl
-                  continue
-              if 'onDonateClick = { showDonate = true },' in l: continue
-              out.append(l)
-          open(p,'w',encoding='utf-8').write(''.join(out))
-          PY
-          git add README.md "$MS"
-          git checkout HEAD -- .github/workflows/build.yml .github/workflows/test.yml .github/workflows/fastlane.yml
-          git add .github/workflows/build.yml .github/workflows/test.yml .github/workflows/fastlane.yml
-          git submodule update --init --recursive
-          python3 - <<'PY'
-          import re
-          p='ci/pins.env'
-          s=open(p,encoding='utf-8').read()
-          upd={
-            'PATTNG_COMMIT':'68caae91c68520788e21d32d9db7fc5fbfd31e6f',
-            'PIN_ANDROIDLIBXRAYLITE':'a1798debab5fd3764025357604fa988022dedf41',
-            'PIN_AETHER':'84b2eb3c1a7d8f6135c5b1d40bb71baa0ecfaa6c',
-            'PIN_HEV':'74a76b9eca60f34b72f333f8664d353a0c9adf20',
-            'AETHER_MANIFEST_SHA256':'d0c3794997d758fd984ad8bdaaef0cee0a3970bda2fcd22f59569f662eb924cb',
-            'HEV_MANIFEST_SHA256':'03845b2f2b655c558bd8ab1f0fcc0f98911c989c648151cc0ba7a47970829ffb',
-            'XRAY_MODULE_EXPECTED':'"github.com/xtls/xray-core v1.260327.1-0.20261109052709-676eaf66f8f0 => github.com/patterniha/xray-core v0.0.0-20261222204406-9af0f0cd3a00"',
-            'XRAY_GOSUM_H1':'"h1:/uvjOET5n7P5hZzjl8xDZRP57Oh2whGrxaMVsLKXQ9o="',
-          }
-          out=[]
-          for line in s.splitlines(keepends=True):
-              k=line.split('=',1)[0]
-              if k in upd:
-                  line=k+'='+upd[k]+'\n'
-              out.append(line)
-          open(p,'w',encoding='utf-8').write(''.join(out))
-          PY
-          bash ci/content-manifest.sh aether > ci/manifests/aether.sha256
-          bash ci/content-manifest.sh hev-socks5-tunnel > ci/manifests/hev-socks5-tunnel.sha256
+          mkdir -p x && cd x && unzip -q ../libv2ray.aar
+          for abi in armeabi-v7a arm64-v8a x86 x86_64; do test -f jni/$abi/libgojni.so || { echo "::error::missing $abi"; exit 1; }; done
+          while read -r sum name url; do echo "$sum  assets/$name" | sha256sum -c -; done < ../../ci/geo.sha256
+          go version -m jni/arm64-v8a/libgojni.so | tee "$RUNNER_TEMP/aar-modinfo.txt" || true
+          cd ..
+          sha256sum libv2ray.aar | tee "$RUNNER_TEMP/aar.sha256"
+          (cd x && sha256sum jni/*/libgojni.so) | tee -a "$RUNNER_TEMP/aar.sha256"
+          echo "sha256=$(sha256sum libv2ray.aar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          cp libv2ray.aar "$RUNNER_TEMP/"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: libv2ray-aar
+          retention-days: 30
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/libv2ray.aar
+            ${{ runner.temp }}/aar.sha256
+            ${{ runner.temp }}/aar-modinfo.txt
+            ${{ runner.temp }}/go-test.log
+            ${{ runner.temp }}/gomobile-bind.log
+
+  apk:
+    name: Build and test APK with the source-built AAR
+    needs: xray-aar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { submodules: recursive, fetch-depth: 0 }
+
+      - name: Verify source pins
+        run: bash ci/check-pins.sh
+
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          log-accepted-android-sdk-licenses: false
+          cmdline-tools-version: '14742923'
+          packages: 'platforms;android-37.1 build-tools;37.0.0 build-tools;36.0.0 platform-tools'
+
+      - name: Install NDK (upstream pin, as PattNG CI)
+        run: |
           source ci/pins.env
-          [ "$(sha256sum < ci/manifests/aether.sha256 | cut -d' ' -f1)" = "$AETHER_MANIFEST_SHA256" ] || { echo "::error::aether manifest hash mismatch"; exit 1; }
-          [ "$(sha256sum < ci/manifests/hev-socks5-tunnel.sha256 | cut -d' ' -f1)" = "$HEV_MANIFEST_SHA256" ] || { echo "::error::hev manifest hash mismatch"; exit 1; }
-          git add ci/pins.env ci/manifests/aether.sha256 ci/manifests/hev-socks5-tunnel.sha256
-          cat >> docs/hamin/HAMIN_CHANGES.md <<'MD'
+          echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=0 --install "ndk;$NDK_APP"
+          grep -q "Pkg.Revision = $NDK_APP" "$ANDROID_HOME/ndk/$NDK_APP/source.properties"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_APP" >> "$GITHUB_ENV"
+          # P85 sets ndkVersion from the NDK_VERSION gradle property (default 30.0.16248370); the APK build passes -PNDK_VERSION from ci/pins.env.
+          grep -q "ndkVersion = providers.gradleProperty(\"NDK_VERSION\").getOrElse(\"$NDK_APP\")" V2rayNG/app/build.gradle.kts || { echo "::error::NDK default changed in app/build.gradle.kts"; exit 1; }
 
-          ## MISSION-01 (2026-12-26): merge upstream PattNG 2.4.7-P85
+      - name: Build hev-socks5-tunnel (source)
+        run: bash compile-hevtun.sh
 
-          - Merged upstream PattNG tag 2.4.7-P85 (68caae91c68520788e21d32d9db7fc5fbfd31e6f) in one merge commit; P78 baseline branch/tag kept.
-          - Pins updated to the P85 submodule commits: AndroidLibXrayLite a1798debab5fd3764025357604fa988022dedf41, Aether 84b2eb3c1a7d8f6135c5b1d40bb71baa0ecfaa6c (2.5.4), hev-socks5-tunnel 74a76b9eca60f34b72f333f8664d353a0c9adf20.
-          - Patched Xray module updated to github.com/patterniha/xray-core v0.0.0-20261222204406-9af0f0cd3a00 with its go.sum h1 hash.
-          - Aether and hev file-content manifests regenerated from the pinned checkouts and their sha256 values updated in ci/pins.env.
-          - Conflict README.md: kept HAMIN's README (no upstream donation/Telegram promotion); only the upstream base reference was updated to P85.
-          - Conflict MainScreen.kt: took the P85 screen (new SubscriptionUpdateDialog state and UpdateSubscriptionsMore action) and re-applied the HAMIN removal of the Donate button/dialog and its callbacks.
-          - Upstream .github/workflows/build.yml, test.yml and fastlane.yml changes are NOT taken: HAMIN keeps its own manually-triggered-only copies (hygiene rule: no automatic upstream publishing workflows).
-          - build workflow: removed the line-10 sed insertion of ndkVersion (P85's app/build.gradle.kts sets it from the NDK_VERSION property and defaults to the pinned NDK 30.0.16248370); the APK build passes -PNDK_VERSION from ci/pins.env.
-          - No rebrand, no release, no applicationId/signing change.
-          MD
-          git add docs/hamin/HAMIN_CHANGES.md
-          git commit -m "Merge upstream PattNG 2.4.7-P85 into HAMIN fork
+      - name: Install Rust (pinned rustup-init sha256, signed + hash-pinned channel manifest)
+        run: bash ci/install-rust.sh
 
-          - resolves README.md (keep HAMIN README, update upstream base to P85)
-          - resolves MainScreen.kt (P85 screen plus HAMIN donate removal)
-          - keeps HAMIN's workflow files instead of upstream workflow edits
-          - updates pins: Xray/Aether/hev submodule commits, patched Xray module hash
-          - regenerates Aether and hev content manifests"
-          git push origin HEAD:hamin/upgrade-p85
-          echo '--- merge commit ---'
-          git log -1 --format='%H %s'
-          git show --stat --oneline HEAD | tail -25
-          if git grep -n -E '^(<<<<<<<|=======|>>>>>>>)' HEAD -- .; then echo '::error::conflict markers remain'; exit 1; fi
+      - name: Build Aether core (source, cargo --locked; Aether untouched)
+        run: rustc --version && bash compile-aether.sh
+
+      - name: Install Go for Psiphon/lyrebird (exact, hash-checked)
+        run: |
+          source ci/pins.env
+          bash ci/install-go.sh "$GO_AUX_VERSION" "$GO_AUX_SHA256" "$RUNNER_TEMP/goaux"
+          echo "$RUNNER_TEMP/goaux/go/bin" >> "$GITHUB_PATH"
+
+      - name: Build Psiphon client (fail if pinned commit is gone)
+        run: |
+          set -o pipefail
+          bash compile-psiphon.sh 2>&1 | tee "$RUNNER_TEMP/psiphon.log"
+          if grep -q "pinned commit is gone" "$RUNNER_TEMP/psiphon.log"; then echo "::error::Psiphon pinned commit unavailable"; exit 1; fi
+
+      - name: Fetch and verify lyrebird source (exact commit + file sha256; stops before compilation)
+        run: bash ci/prepare-lyrebird.sh
+
+      - name: Build lyrebird from the verified local mirror only (proxy fallback blocked)
+        run: |
+          set -o pipefail
+          source "$LYREBIRD_ENV"
+          bash compile-pt.sh 2>&1 | tee "$RUNNER_TEMP/pt.log"
+          if grep -q "pinned commit is gone" "$RUNNER_TEMP/pt.log"; then echo "::error::lyrebird pinned commit unavailable"; exit 1; fi
+          if grep -q "taking the go module proxy" "$RUNNER_TEMP/pt.log"; then echo "::error::lyrebird fallback to unverified proxy.golang.org source; stopping"; rm -rf libs-pt; exit 1; fi
+
+      - name: Stage native libraries
+        run: |
+          cp -r libs V2rayNG/app
+          cp -r libs-aether/. V2rayNG/app/libs/
+          cp -r libs-psiphon/. V2rayNG/app/libs/
+          cp -r libs-pt/. V2rayNG/app/libs/
+
+      - name: Fetch Psiphon server list (signature-checked, time-variant)
+        run: |
+          set -euo pipefail
+          bash fetch-psiphon-servers.sh
+          a=V2rayNG/app/src/main/assets
+          {
+            echo "psiphon_servers_fetched_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "psiphon_servers_published_stamp=$(cat $a/psiphon_servers.stamp)"
+            echo "psiphon_servers_sha256=$(sha256sum $a/psiphon_servers.dat | cut -d' ' -f1)"
+            echo "psiphon_servers_bytes=$(stat -c %s $a/psiphon_servers.dat)"
+          } | tee "$RUNNER_TEMP/psiphon-servers.txt"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: { name: libv2ray-aar, path: aar-in }
+
+      - name: Place source-built AAR (no other AAR allowed)
+        run: |
+          set -euo pipefail
+          got=$(sha256sum aar-in/libv2ray.aar | cut -d' ' -f1)
+          [ "$got" = "${{ needs.xray-aar.outputs.aar_sha256 }}" ] || { echo "::error::AAR hash mismatch"; exit 1; }
+          if ls V2rayNG/app/libs/*.aar 2>/dev/null; then echo "::error::unexpected prebuilt AAR present"; exit 1; fi
+          cp aar-in/libv2ray.aar V2rayNG/app/libs/libv2ray.aar
+          echo "AAR in use: $got"
+
+      - name: Install JDK 21 (exact, hash-checked)
+        run: bash ci/install-jdk.sh
+
+      - name: Generate ephemeral TEST signing key (never stored, never printed)
+        run: |
+          set -euo pipefail
+          pw=$(openssl rand -hex 24)
+          echo "::add-mask::$pw"
+          keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$RUNNER_TEMP/test.p12" \
+            -alias hamintest -keyalg RSA -keysize 3072 -validity 30 \
+            -dname "CN=HAMIN TEST ONLY" -storepass "$pw" -keypass "$pw" >/dev/null 2>&1
+          echo "KS_PASS=$pw" >> "$GITHUB_ENV"
+          keytool -list -v -keystore "$RUNNER_TEMP/test.p12" -storepass "$pw" | grep -E "SHA256:" | head -1 | tee "$RUNNER_TEMP/test-cert-sha256.txt"
+
+      - name: Unit tests + build (strict dependency verification)
+        if: inputs.gradle_mode == 'strict'
+        working-directory: V2rayNG
+        run: |
+          set -euo pipefail
+          test -f gradle/verification-metadata.xml || { echo "::error::gradle/verification-metadata.xml missing; run bootstrap first"; exit 1; }
+          echo "sdk.dir=${ANDROID_HOME}" > local.properties
+          chmod 755 gradlew
+          source ../ci/pins.env
+          ./gradlew --no-daemon --dependency-verification strict :app:testPlaystoreDebugUnitTest :app:testFdroidDebugUnitTest
+          ./gradlew --no-daemon --dependency-verification strict licenseFdroidReleaseReport
+          ./gradlew --no-daemon --dependency-verification strict assembleRelease \
+            -PNDK_VERSION="$NDK_APP" \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/test.p12" \
+            -Pandroid.injected.signing.store.password="$KS_PASS" \
+            -Pandroid.injected.signing.key.alias=hamintest \
+            -Pandroid.injected.signing.key.password="$KS_PASS"
+
+      - name: Check native libraries, ABIs, and that the APK carries the source-built Xray
+        if: inputs.gradle_mode == 'strict'
+        run: |
+          set -euo pipefail
+          status=0
+          mkdir -p aarx && (cd aarx && unzip -q ../aar-in/libv2ray.aar)
+          for apk in V2rayNG/app/build/outputs/apk/*/release/*.apk; do
+            entries=$(unzip -Z1 "$apk" | grep '^lib/' || true)
+            echo "$(basename "$apk"):"; echo "$entries" | sed 's/^/  /'
+            for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+              echo "$entries" | grep -q "^lib/$abi/" || continue
+              a=$(unzip -p "$apk" lib/$abi/libgojni.so | sha256sum | cut -d' ' -f1)
+              b=$(sha256sum aarx/jni/$abi/libgojni.so | cut -d' ' -f1)
+              [ "$a" = "$b" ] || { echo "::error::$(basename "$apk") $abi libgojni.so is not the source-built one"; status=1; }
+              [ "$abi" = x86 ] && continue
+              for lib in libaether.so libpsiphon-tunnel-core.so liblyrebird.so; do
+                echo "$entries" | grep -qx "lib/$abi/$lib" || { echo "::error::$(basename "$apk") lacks lib/$abi/$lib"; status=1; }
+              done
+            done
+          done
+          exit $status
+
+      - name: Record runner image and tool versions (image is not pinnable)
+        if: inputs.gradle_mode == 'strict'
+        run: |
+          {
+            echo "runner_image_os=${ImageOS:-unknown}"
+            echo "runner_image_version=${ImageVersion:-unknown}"
+            echo "kernel=$(uname -r)"
+            grep PRETTY_NAME /etc/os-release
+            echo "git=$(git --version)"; echo "python=$(python3 --version)"; echo "curl=$(curl --version | head -1)"
+          } | tee "$RUNNER_TEMP/runner-env.txt"
+
+      - name: Checksums and build manifest
+        if: inputs.gradle_mode == 'strict'
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/out"; mkdir -p "$out"
+          cp V2rayNG/app/build/outputs/apk/*/release/*.apk "$out/"
+          (cd "$out" && sha256sum *.apk > SHA256SUMS)
+          {
+            echo "repo_commit=$GITHUB_SHA"
+            cat ci/pins.env | grep -v '^#'
+            echo "aar_sha256=${{ needs.xray-aar.outputs.aar_sha256 }}"
+            echo "aether_commit=$(git -C aether rev-parse HEAD)"
+            echo "hev_commit=$(git -C hev-socks5-tunnel rev-parse HEAD)"
+            echo "rustc=$(rustc --version)"
+            echo "java=$(java -version 2>&1 | head -1)"
+            cat "$RUNNER_TEMP/psiphon-servers.txt"
+            cat "$RUNNER_TEMP/runner-env.txt"
+            echo "signing=EPHEMERAL TEST KEY, $(cat $RUNNER_TEMP/test-cert-sha256.txt) (not for distribution)"
+          } > "$out/BUILD_MANIFEST.txt"
+          cat "$out/SHA256SUMS" "$out/BUILD_MANIFEST.txt"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: inputs.gradle_mode == 'strict'
+        with:
+          name: hamin-baseline-apks
+          retention-days: 14
+          if-no-files-found: error
+          path: ${{ runner.temp }}/out/
+
+  gradle-bootstrap:
+    name: Gradle dependency-verification bootstrap (metadata only, no APK)
+    if: inputs.gradle_mode == 'bootstrap'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { submodules: recursive, fetch-depth: 0 }
+
+      - name: Verify source pins
+        run: bash ci/check-pins.sh
+
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          log-accepted-android-sdk-licenses: false
+          cmdline-tools-version: '14742923'
+          packages: 'platforms;android-37.1 build-tools;37.0.0 build-tools;36.0.0 platform-tools'
+
+      - name: Install JDK 21 (exact, hash-checked)
+        run: bash ci/install-jdk.sh
+
+      - name: Resolve all dependencies and write verification metadata (no compile, no packaging)
+        working-directory: V2rayNG
+        run: |
+          set -euo pipefail
+          echo "sdk.dir=${ANDROID_HOME}" > local.properties
+          chmod 755 gradlew
+          ./gradlew --no-daemon --no-configuration-cache --write-verification-metadata sha256 \
+            -I ../ci/resolve-all.gradle help haminResolveAll
+
+      - name: Guarantee no APK/AAB was produced
+        run: |
+          found=$(find . -path ./.git -prune -o \( -name '*.apk' -o -name '*.aab' \) -print)
+          [ -z "$found" ] || { echo "::error::bootstrap produced packages: $found"; exit 1; }
+
+      - name: Print verification metadata to the log (no artifact upload)
+        run: |
+          f=V2rayNG/gradle/verification-metadata.xml
+          test -f "$f"
+          sha256sum "$f"
+          echo "----BEGIN VERIFICATION METADATA (gzip+base64)----"
+          gzip -9c "$f" | base64 -w0; echo
+          echo "----END VERIFICATION METADATA----"
+          {
+            echo "runner_image_os=${ImageOS:-unknown}"; echo "runner_image_version=${ImageVersion:-unknown}"
+          }
