@@ -144,5 +144,7 @@ Checked after the auto-merge:
 - `:app:testPlaystoreDebugUnitTest` → 1100 tests, 0 failures, 0 errors, 0 skipped (102 classes).
 - `:app:testFdroidDebugUnitTest` → 1100 tests, 0 failures, 0 errors, 0 skipped (102 classes).
   (Phase 1 alone: 1092 each; +8 from the port, incl. CoreOutboundBuilderMuxTest 5, Base64UtilTest 4.)
-- `ci/check-pins.sh`: see the merge report (run in a separate worktree with submodules at the pinned commits).
+- `ci/check-pins.sh` at merge commit bdb39e2f → `pins OK: pattng-base=68caae91… libxraylite=c4f9fe83… aether=84b2eb3c…
+  hev=74a76b9e…` (exit 0; separate worktree, submodules incl. hev nested submodules at their pinned commits; aether and
+  hev content manifests matched).
 - Not run: AAR build (no Go/NDK), assembleRelease, CI.
