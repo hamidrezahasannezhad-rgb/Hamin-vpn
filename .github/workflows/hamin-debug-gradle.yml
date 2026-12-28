@@ -1,0 +1,74 @@
+name: HAMIN gradle debug
+on:
+  push:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  gradle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { submodules: false, fetch-depth: 1 }
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          log-accepted-android-sdk-licenses: false
+          cmdline-tools-version: '14742923'
+          packages: 'platforms;android-37.1 build-tools;37.0.0 build-tools;36.0.0 platform-tools'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: libv2ray-aar
+          path: aar-in
+          run-id: 52264083684
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Place AAR
+        run: |
+          set -euo pipefail
+          mkdir -p V2rayNG/app/libs
+          cp aar-in/libv2ray.aar V2rayNG/app/libs/libv2ray.aar
+          ls -l V2rayNG/app/libs/libv2ray.aar
+      - name: Install JDK 21
+        run: bash ci/install-jdk.sh
+      - name: Run gradle steps and capture failure
+        run: |
+          set -uo pipefail
+          echo "sdk.dir=${ANDROID_HOME}" > V2rayNG/local.properties
+          chmod 755 V2rayNG/gradlew
+          source ci/pins.env
+          rm -f /tmp/step.log
+          overall=0
+          while IFS= read -r task; do
+            echo "===== TASK: $task =====" >> /tmp/step.log
+            (cd V2rayNG && ./gradlew --no-daemon --dependency-verification strict $task $( [ "$task" = assembleRelease ] && echo "-PNDK_VERSION=$NDK_APP" )) >> /tmp/step.log 2>&1
+            rc=$?
+            echo "===== EXIT $rc: $task =====" >> /tmp/step.log
+            if [ $rc -ne 0 ] && [ $overall -eq 0 ]; then overall=$rc; fi
+          done <<'TASKS'
+          :app:testPlaystoreDebugUnitTest :app:testFdroidDebugUnitTest
+          licenseFdroidReleaseReport
+          assembleRelease
+          TASKS
+          if [ $overall -ne 0 ]; then
+            mkdir -p debug
+            {
+              echo '```'
+              tail -500 /tmp/step.log
+              echo '```'
+              echo
+              echo '## Failed test files'
+              grep -rl '<failure' V2rayNG/app/build/test-results 2>/dev/null | head -20 || true
+              echo
+              echo '## Failed test snippets'
+              for f in $(grep -rl '<failure' V2rayNG/app/build/test-results 2>/dev/null | head -10); do
+                echo "### $f"
+                grep -A 12 '<failure' "$f" | head -60 || true
+              done
+            } > debug/gradle-error.md
+            git config user.name hamin-rebrand
+            git config user.email hamin-rebrand@users.noreply.github.com
+            git add debug/gradle-error.md
+            git commit -m "debug: capture gradle failure"
+            git push origin HEAD:hamin/debug-gradle
+            exit 1
+          fi
