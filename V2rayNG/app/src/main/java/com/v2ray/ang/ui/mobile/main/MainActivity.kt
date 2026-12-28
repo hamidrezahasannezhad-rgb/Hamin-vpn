@@ -29,6 +29,15 @@ import com.v2ray.ang.ui.mobile.PerAppProxyActivity
 import com.v2ray.ang.ui.mobile.RoutingSettingActivity
 import com.v2ray.ang.ui.mobile.SettingsActivity
 import com.v2ray.ang.ui.mobile.SubSettingActivity
+import com.v2ray.ang.ui.mobile.SubEditActivity
+import com.v2ray.ang.ui.mobile.PrivacyPolicyActivity
+import com.v2ray.ang.ui.mobile.hamin.HaminHost
+import com.v2ray.ang.ui.mobile.hamin.ImportSource
+import com.v2ray.ang.util.QRCodeDecoder
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.v2ray.ang.ui.mobile.UserAssetActivity
 import com.v2ray.ang.ui.mobile.base.HelperBaseComponentActivity
 import com.v2ray.ang.ui.mobile.main.component.MainDestination
@@ -52,7 +61,7 @@ import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import com.v2ray.ang.vm.MainViewModel
 
-open class MainActivity : HelperBaseComponentActivity() {
+open class MainActivity : HelperBaseComponentActivity(), HaminHost {
 
     /** PattNG: whether this screen hands over to the TV screen, see [televisionDestination]. */
     private var forwardingToTv = false
@@ -74,6 +83,29 @@ open class MainActivity : HelperBaseComponentActivity() {
 
     private val qrScanner = registerForActivityResult(QRCodeScanContract()) { text ->
         if (text != null) mainViewModel.onAction(MainAction.ImportBatchConfig(text))
+    }
+
+    /** HAMIN: the import sheet's pending reader; the text goes to its preview instead of straight into storage. */
+    private var pendingImportText: ((String?) -> Unit)? = null
+
+    private val haminQrScanner = registerForActivityResult(QRCodeScanContract()) { text ->
+        pendingImportText?.invoke(text)
+        pendingImportText = null
+    }
+
+    private val haminImagePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val callback = pendingImportText
+        pendingImportText = null
+        if (uri == null || callback == null) {
+            callback?.invoke(null)
+            return@registerForActivityResult
+        }
+        lifecycleScope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching { QRCodeDecoder.syncDecodeQRCode(contentResolver, uri) }.getOrNull()
+            }
+            callback(text)
+        }
     }
 
     private val requestVpnPermission =
@@ -105,6 +137,8 @@ open class MainActivity : HelperBaseComponentActivity() {
             val refreshGroups = SettingsChangeManager.consumeSetupGroupTab()
             mainViewModel.refreshUiSettings()
             if (refreshGroups) mainViewModel.onAction(MainAction.RefreshGroups)
+            // HAMIN: a restore or a setting can change the configs the tabs show.
+            mainViewModel.reloadCatalog()
             if (restartService) LauncherManager.restartService(this)
         }
 
@@ -155,7 +189,64 @@ open class MainActivity : HelperBaseComponentActivity() {
         onAction: (MainAction) -> Unit,
         onNavigate: (MainDestination) -> Unit
     ) {
-        MainScreen(mainViewModel, onAction, onNavigate)
+        MainScreen(mainViewModel, onAction, onNavigate, this)
+    }
+
+    // ---------- HAMIN host actions ----------
+
+    override fun requestImportText(source: ImportSource, onText: (String?) -> Unit) {
+        when (source) {
+            ImportSource.ScanQr -> {
+                pendingImportText = onText
+                haminQrScanner.launch(Unit)
+            }
+
+            ImportSource.GalleryQr -> {
+                pendingImportText = onText
+                try {
+                    haminImagePicker.launch("image/*")
+                } catch (e: Exception) {
+                    pendingImportText = null
+                    LogUtil.e(AppConfig.TAG, "HAMIN: no image picker", e)
+                    toast(R.string.toast_require_file_manager)
+                }
+            }
+
+            ImportSource.File -> launchFileChooser { uri ->
+                if (uri == null) {
+                    onText(null)
+                    return@launchFileChooser
+                }
+                lifecycleScope.launch {
+                    val text = withContext(Dispatchers.IO) {
+                        runCatching {
+                            contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        }.onFailure { LogUtil.e(AppConfig.TAG, "Failed to read content from URI", it) }.getOrNull()
+                    }
+                    onText(text)
+                }
+            }
+        }
+    }
+
+    override fun addSubscription() {
+        startActivity(Intent(this, SubEditActivity::class.java))
+    }
+
+    override fun editSubscription(subId: String) {
+        startActivity(Intent(this, SubEditActivity::class.java).putExtra("subId", subId))
+    }
+
+    override fun openBackupRestore() {
+        settingsActivityLauncher.launch(Intent(this, BackupActivity::class.java))
+    }
+
+    override fun openAbout() {
+        startActivity(Intent(this, AboutActivity::class.java))
+    }
+
+    override fun openPrivacyPolicy() {
+        startActivity(Intent(this, PrivacyPolicyActivity::class.java))
     }
 
     private fun handleMainAction(action: MainAction) {
