@@ -47,3 +47,14 @@ App source and UI changed only by items 5, 7, 8, 11, 12, 13 and 14 (removal of d
 - New adaptive icon and banner with the corrected navy/amber palette: Dark `#142B3A` background, warm amber `#FFCF98` -> `#E8A33A` shield, Dark H mark. Vector monochrome layer for themed icons. Drawer logo uses vector `ic_hamin_logo`. Old PattNG artwork and density mipmap PNGs removed. Store icon and `ic_launcher-web.png` replaced with the new 512px icon.
 - Mobile and TV About screens show the app name.
 - `main` untouched; CI ephemeral test signing only.
+
+## MISSION-03 (2026-12-28): Midnight Aurora Theme 1 home screen (branch hamin/aurora)
+
+- New home screen visual layer in `ui/mobile/home/aurora`: `AuroraTheme.kt` holds all colors, dimensions and motion timings for the theme; `AuroraHomeScreen.kt` renders the Midnight Aurora layout; `MainScreen.kt` delegates to it. Connection engine, VPN service, network settings, applicationId, signing and profiles are untouched.
+- Offline dotted world map from Natural Earth 1:110m (world-atlas style), embedded as a dot grid. Origin and destination countries are chosen by the user; no GPS permission, no tracking service, no IP display. Unknown country shows no route.
+- Real data only: connection state from the existing service (`MainStatus`), session timer from the moment the service is confirmed connected, download/upload speeds from `CoreServiceManager.queryAllOutboundTrafficStats()` (same source as the speed notification), ping from the selected server measured `testDelayMillis`, protocol/remark from the selected profile. Missing values show a dash.
+- Route: glowing arc with a light point traveling back and forth; old route fades within the route fade timing; reduced motion respected; animations pause in background.
+- Flag correction v2: map flag 50.4 x 29.4 reference units, opens from the pole toward free space and flips near edges, destination flag texture on waving fabric (pole side fixed, free edge amplitude 3.25 units, period 2.1 s, moving light/shadow on folds, warm halo), amplitude rises to 6 units and a short golden ring appears when the light point reaches the destination, country change fades the new flag in over 460 ms, static under reduced motion.
+- Bottom pill navigation: Home, Configs (`MainDestination.Subscriptions`), Methods (`MainDestination.Routing`), Settings (`MainDestination.Settings`); clear of the gesture area. Server card opens the existing `ServerSelectListDialog`. RTL Persian / LTR English, timer, protocol and ping in LTR.
+- Restricted data: 45 offline country flags in `assets/flags` (flagcdn.com) and the owner-provided glass H image as `drawable-nodpi/h_glass.png`. No sample UK/Germany data carried into the app.
+- `main` untouched; CI ephemeral test signing only.
