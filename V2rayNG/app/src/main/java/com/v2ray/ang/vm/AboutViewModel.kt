@@ -37,7 +37,6 @@ class AboutViewModel(application: Application) : BaseViewModel(application) {
             "hev-socks5-tunnel" to HaminBuildInfo.HEV_VERSION,
             "Psiphon" to HaminBuildInfo.PSIPHON_VERSION,
             "Tor lyrebird" to HaminBuildInfo.LYREBIRD_VERSION,
-            "Base" to HaminBuildInfo.UPSTREAM_BASE,
         )
     }
 
