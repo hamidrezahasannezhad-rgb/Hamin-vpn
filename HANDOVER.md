@@ -6,8 +6,8 @@ Audit of the starting point: `/workspace/repos/aurora-audit/AUDIT.md` (outside t
 
 ## Current state
 - Branch `hamin/aurora-phase1` in `hamidrezahasannezhad-rgb/Hamin-vpn`; working clone `/workspace/repos/aurora`.
-- Phase 1 features implemented and committed; compile + CI unit tests pass in the sandbox; **no device test, no
-  Phase 1 APK yet**.
+- Phase 1 features implemented and committed; compile + CI unit tests pass in the sandbox and in CI; release-signed
+  Phase 1 APK built (CI run 52354429153); **no device test yet**.
 - Last code/CI commit: `a09040ee` (workflow signature check); docs on top (`c2fd3d54` TEST_REPORT, then this file).
   Final sandbox check at the head: 4 Kotlin compile variants ✅, `testPlaystoreDebugUnitTest` + `testFdroidDebugUnitTest`
   ✅ 1092/1092 each (Gradle reported them up-to-date in the final run: app/test sources unchanged since the full run).
@@ -15,8 +15,12 @@ Audit of the starting point: `/workspace/repos/aurora-audit/AUDIT.md` (outside t
 - **P86/P87 port merged** (merge commit on top of `f8a2342c` with `hamin/pattng-p87-port` @ `83a7da32`; see PORT_P87.md
   §8 "Merge into hamin/aurora-phase1"). Sandbox at the merge: 4 Kotlin compile variants and both CI unit-test tasks —
   results in PORT_P87.md §8. Native AAR for the new core (AndroidLibXrayLite c4f9fe83) not built: CI only.
-- Last successful build: CI run **52288546936** (2026-12-28, `hamin/aurora` @ 7b3b758a, 2.4.7/4000767, throw-away TEST key).
-  No CI run has been made for Phase 1.
+- Last successful build: CI run **52354429153** (https://github.com/hamidrezahasannezhad-rgb/Hamin-vpn/actions/runs/52354429153), 2026-12-28, `hamin/aurora-phase1` @ `b5f727b6`,
+  `gradle_mode=strict`, `signing=release`, 2.5.0/4000768. Artifact `hamin-baseline-apks` (10 APKs, playstore + fdroid ×
+  arm64-v8a/armeabi-v7a/x86/x86_64/universal). `HAMIN-VPN_2.5.0_arm64-v8a.apk` SHA-256 `413686ba1da1700024c8e1201cb5fa6aa8c58c08fa8c004495bad80af9cd4b90`;
+  apksigner: v2 verified, 1 signer, cert SHA-256 `67:64:63:C4:D8:0C:1D:4C:C1:D3:4F:11:E5:6E:9E:7A:3B:18:D3:76:EB:87:3C:DD:F5:3A:6C:6F:EE:F1:6D:8B` (HAMIN release key) on all 10 APKs, checked in CI and again
+  locally. Source-built Xray in the APK (libgojni.so arm64 = AAR build, Go 1.27.4, patterniha a961f9a47fe6).
+  Not yet installed on a phone; no GitHub Release made. Previous: run 52288546936 (2.4.7, throw-away TEST key).
 
 ## Version and signing
 - 2.5.0 / 4000768 / `com.hamin.vpn` (`V2rayNG/app/build.gradle.kts` top constants).

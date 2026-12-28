@@ -4,7 +4,7 @@ Updated: 2026-12-28 (Asia/Tehran). Branch: `hamin/aurora-phase1` (repo `hamidrez
 Version: **2.5.0**, versionCode **4000768**, applicationId `com.hamin.vpn`.
 
 Legend: ✅ done and tested · 🟡 implemented, needs real-device test · 🔵 in progress · 🔴 not done / blocked.
-"Tested" = compiled and covered by the unit-test run in the sandbox. **No Phase 1 build has been installed on a phone.**
+"Tested" = compiled and covered by the unit-test run in the sandbox. **No Phase 1 build has been installed on a phone.** Release-signed APKs built in CI run 52354429153.
 
 ## Summary
 | Area | Status | Notes |
@@ -22,9 +22,9 @@ Legend: ✅ done and tested · 🟡 implemented, needs real-device test · 🔵 
 | Backup & Restore (preview, safety copy, undo) | 🟡 | PattNG zip restore untested |
 | About / Privacy | 🟡 | "Check for updates" not offered (KNOWN_ISSUES #5) |
 | Rebrand sweep + Aurora theme (light/dark/AMOLED) | 🟡 | layouts of inherited screens unchanged |
-| CI release signing with permanent key | 🟡 | workflow changed (e56be586); secrets not yet added; not run |
+| CI release signing with permanent key | ✅ | secrets added; run 52354429153 signed all 10 APKs with cert `67:64:63:C4…6D:8B` (CI check + local apksigner) |
 | PattNG P86/P87 port merged | 🟡 | compile + unit tests in sandbox (old AAR); new core AAR, device test pending — PORT_P87.md |
-| Installable Phase 1 APK | 🔴 | needs a `hamin-build` run (owner adds secrets first); local APK cannot include native cores |
+| Installable Phase 1 APK | 🟡 | CI run 52354429153 @ b5f727b6: `HAMIN-VPN_2.5.0_arm64-v8a.apk` SHA-256 `413686ba1da1700024c8e1201cb5fa6aa8c58c08fa8c004495bad80af9cd4b90`; device test pending |
 | Device tests (A73) | 🔴 | Pending Device Test |
 | Phase 2 / 3 | 🔴 | ROADMAP.md |
 
@@ -39,7 +39,7 @@ Legend: ✅ done and tested · 🟡 implemented, needs real-device test · 🔵 
 ## Engines (from pins / submodules; Aether/hev/Psiphon/lyrebird versions read from the 2.4.7 APK, unchanged pins)
 | Engine | Version |
 |---|---|
-| Xray (patched) | `patterniha/xray-core v0.0.0-20261226214725-a961f9a47fe6` (v26.12.27, P87), Go 1.27.4, AndroidLibXrayLite @ c4f9fe83 — not yet built in CI |
+| Xray (patched) | `patterniha/xray-core v0.0.0-20261226214725-a961f9a47fe6` (v26.12.27, P87), Go 1.27.4, AndroidLibXrayLite @ c4f9fe83 — built from source in CI run 52354429153 (AAR sha256 63c3fabf…3ce5df) |
 | Aether | 2.5.4, submodule @ 84b2eb3c |
 | Psiphon tunnel-core | 83aa73b9b982 (2026-08-28), Go 1.26.11 |
 | lyrebird (Tor PT) | fc105a03c0e0 (2026-03-12) |
@@ -49,6 +49,14 @@ Legend: ✅ done and tested · 🟡 implemented, needs real-device test · 🔵 
 Pins were changed only by the P86/P87 port (AndroidLibXrayLite / Xray); see PORT_P87.md. Behaviour changes: Mux per profile
 (default off), Decoy222 defaults, strict JSON configs (KNOWN_ISSUES #13–16).
 
-## Next step
+## Last successful build
+- CI run **52354429153** — https://github.com/hamidrezahasannezhad-rgb/Hamin-vpn/actions/runs/52354429153
+- Commit `b5f727b66c60df67f6299d4dea0eb659986612f6` (`hamin/aurora-phase1`), inputs `gradle_mode=strict`, `signing=release`.
+- Duration 73 min (AAR job 9 min, APK job 64 min). Artifact `hamin-baseline-apks` (zip sha256 `6a0505fb0e6c4bee0c6df086dc73cf477d48ee4c988511fbed72baf4724b1aaa`, expires 2027-01-11).
+- `HAMIN-VPN_2.5.0_arm64-v8a.apk`: 84,948,330 bytes, SHA-256 `413686ba1da1700024c8e1201cb5fa6aa8c58c08fa8c004495bad80af9cd4b90`.
+- Signature: apksigner `Verifies`, v2 true, Number of signers 1, cert SHA-256 `67:64:63:C4:D8:0C:1D:4C:C1:D3:4F:11:E5:6E:9E:7A:3B:18:D3:76:EB:87:3C:DD:F5:3A:6C:6F:EE:F1:6D:8B` — all 10 APKs.
+- Badging: `com.hamin.vpn` 4000768 / 2.5.0, minSdk 29, targetSdk 37 (fdroid flavour: `com.hamin.vpn.fdroid`, 5076801).
+
+## Next step (previous plan, build part done)
 Owner adds the four secrets → dispatch `hamin-build.yml` (`gradle_mode=strict`, `signing=release`) on
 `hamin/aurora-phase1` → deliver `HAMIN-VPN_2.5.0_arm64-v8a.apk` + SHA-256 → device test checklist (TEST_REPORT.md).

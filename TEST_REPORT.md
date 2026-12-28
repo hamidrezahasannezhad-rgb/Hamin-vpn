@@ -13,12 +13,30 @@ Build results and test results are listed separately. ✅ = actually run and pas
 | Debug APK badging (aapt2) | ✅ `com.hamin.vpn`, versionCode 4000768, versionName 2.5.0, minSdk 29, compileSdk 37 |
 | Debug APK signature (apksigner) | ✅ v2 verified, one signer (Android debug key) |
 | CI signature-check script (extracted from `hamin-build.yml`, run on the debug APK) | ✅ release mode rejects a non-HAMIN cert (exit 1); test mode passes; release mode passes when the expected fingerprint matches; keytool fingerprint parsing checked on the debug keystore |
-| `release` signing with the permanent key, `assembleRelease` | 🔴 not run (CI only; secrets not yet in the repo) |
+| `release` signing with the permanent key, `assembleRelease` | ✅ CI run 52354429153 (see section A2) |
 
 **The local debug APK is not an installable test build.** It contains only `libgojni.so` (Xray), `libmmkv.so` and
 AndroidX helpers; the Aether, Psiphon, lyrebird and hev-socks5-tunnel libraries are built only in CI (the sandbox
 has no NDK/Go/Rust), `psiphon_servers.dat` is absent, and it is signed with the Android debug key. Do not give it to
 the owner.
+
+## A2. Last successful build (CI)
+CI run **52354429153** — https://github.com/hamidrezahasannezhad-rgb/Hamin-vpn/actions/runs/52354429153 — commit `b5f727b6`, `gradle_mode=strict`, `signing=release`, conclusion success.
+CI steps passed: source pins, Go unit tests against the patched core, gomobile bind, `testPlaystoreDebugUnitTest` +
+`testFdroidDebugUnitTest` (strict dependency verification), `assembleRelease`, native-library/ABI check (libgojni.so in
+every APK = source-built AAR), release-certificate check.
+
+Local re-check of the downloaded artifact (apksigner/aapt2 build-tools 37.0.0, JDK 21.0.13.1):
+| Check | Result |
+|---|---|
+| `SHA256SUMS` in artifact | ✅ all 10 APKs OK |
+| `apksigner verify --print-certs -v` (all 10 APKs) | ✅ Verifies; v2 true; Number of signers: 1; cert DN CN=HAMIN VPN, O=HAMIN, C=IR; cert SHA-256 `67:64:63:C4:D8:0C:1D:4C:C1:D3:4F:11:E5:6E:9E:7A:3B:18:D3:76:EB:87:3C:DD:F5:3A:6C:6F:EE:F1:6D:8B`; RSA 4096 |
+| `aapt2 dump badging` arm64-v8a | ✅ `com.hamin.vpn`, versionCode 4000768, versionName 2.5.0, minSdk 29, targetSdk 37, native-code arm64-v8a |
+| Native libs arm64-v8a | ✅ libaether, libgojni, libpsiphon-tunnel-core, liblyrebird, libhev-socks5-tunnel, libhevsockstun, libmmkv (+ AndroidX helpers) |
+| Xray in libgojni.so (arm64) | ✅ sha256 `b50742f0…dded5311` = AAR build; module `xtls/xray-core v1.260327.1-0.20261222153708-cb0b20ee851d => patterniha/xray-core v0.0.0-20261226214725-a961f9a47fe6` |
+| `HAMIN-VPN_2.5.0_arm64-v8a.apk` SHA-256 | `413686ba1da1700024c8e1201cb5fa6aa8c58c08fa8c004495bad80af9cd4b90` |
+
+x86 APKs carry no Aether/Psiphon/lyrebird (by design: CI builds those for arm64-v8a, armeabi-v7a, x86_64 only).
 
 ## B. Unit tests (the tasks CI runs)
 | Task | Tests | Failures | Errors | Skipped |
