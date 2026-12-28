@@ -8,7 +8,10 @@ Audit of the starting point: `/workspace/repos/aurora-audit/AUDIT.md` (outside t
 - Branch `hamin/aurora-phase1` in `hamidrezahasannezhad-rgb/Hamin-vpn`; working clone `/workspace/repos/aurora`.
 - Phase 1 features implemented and committed; compile + CI unit tests pass in the sandbox; **no device test, no
   Phase 1 APK yet**.
-- Last commit: see `git log -1` (this file is committed in the docs commit at the branch head).
+- Last code/CI commit: `a09040ee` (workflow signature check); docs on top (`c2fd3d54` TEST_REPORT, then this file).
+  Final sandbox check at the head: 4 Kotlin compile variants ✅, `testPlaystoreDebugUnitTest` + `testFdroidDebugUnitTest`
+  ✅ 1092/1092 each (Gradle reported them up-to-date in the final run: app/test sources unchanged since the full run).
+- Local `assemblePlaystoreDebug` (arm64) ✅ but that APK lacks the native cores — not for the owner.
 - Last successful build: CI run **52288546936** (2026-12-28, `hamin/aurora` @ 7b3b758a, 2.4.7/4000767, throw-away TEST key).
   No CI run has been made for Phase 1.
 
