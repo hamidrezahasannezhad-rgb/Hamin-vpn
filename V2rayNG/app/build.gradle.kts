@@ -4,7 +4,7 @@ import com.android.build.api.variant.FilterConfiguration
 // HAMIN: single place to change the app version. versionCode is the base; non-F-Droid builds publish
 // 4_000_000 + base (see androidComponents below), so 768 -> 4000768.
 val haminVersionCodeBase = 768
-val haminVersionName = "2.4.7"
+val haminVersionName = "2.5.0"
 
 plugins {
     alias(libs.plugins.android.application)

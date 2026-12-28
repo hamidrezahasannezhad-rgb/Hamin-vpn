@@ -137,6 +137,8 @@ fun AboutScreen(
                     Text("AURORA EDITION", color = HaminColors.Teal, fontSize = 13.sp, letterSpacing = 3.sp)
                     Spacer(Modifier.height(4.dp))
                     Text("Powered by HAMIN AI", color = HaminColors.TextSecondary, fontSize = 12.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Text("HAMIN VPN Aurora ${viewModel.versionName}", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 }
             }
 
