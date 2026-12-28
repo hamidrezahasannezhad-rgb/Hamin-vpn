@@ -35,7 +35,10 @@ import com.v2ray.ang.dto.entities.WebDavConfig
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.ui.mobile.base.HelperBaseComponentActivity
 import com.v2ray.ang.ui.mobile.compose.AppTopBar
+import com.v2ray.ang.ui.mobile.compose.ConfirmDialog
 import com.v2ray.ang.ui.mobile.compose.DeleteConfirmDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import com.v2ray.ang.ui.mobile.compose.InputDialog
 import com.v2ray.ang.ui.mobile.compose.InputField
 import com.v2ray.ang.ui.mobile.compose.NavigationBarsSpacer
@@ -58,6 +61,7 @@ class BackupActivity : HelperBaseComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         observeViewModel()
+        viewModel.refreshSafetyBackupState()
     }
 
     private fun observeViewModel() {
@@ -95,9 +99,14 @@ class BackupActivity : HelperBaseComponentActivity() {
             onRestoreOptionSelected = { location ->
                 when (location) {
                     BackupLocation.Local -> restoreViaLocal()
-                    BackupLocation.WebDav -> viewModel.restoreViaWebDav(cacheDir)
+                    BackupLocation.WebDav -> viewModel.previewRestoreViaWebDav(cacheDir)
                 }
             },
+            restorePreviewState = viewModel.restorePreview,
+            hasSafetyBackupState = viewModel.hasSafetyBackup,
+            onConfirmRestore = { viewModel.confirmRestore(cacheDir) },
+            onCancelRestore = { viewModel.cancelRestore() },
+            onUndoRestore = { viewModel.restoreSafetyBackup(cacheDir) },
             onCleanupProfiles = viewModel::cleanupProfileStorage,
             onWebDavSave = { config -> viewModel.saveWebDavConfig(config) },
             onBackClick = { finish() }
@@ -136,7 +145,7 @@ class BackupActivity : HelperBaseComponentActivity() {
     private fun restoreViaLocal() {
         launchFileChooser { uri ->
             if (uri != null) {
-                viewModel.restoreFromUri(cacheDir, uri)
+                viewModel.previewRestoreFromUri(cacheDir, uri)
             }
         }
     }
@@ -149,12 +158,20 @@ fun BackupScreen(
     onBackupOptionSelected: (BackupLocation) -> Unit,
     onShareClick: () -> Unit,
     onRestoreOptionSelected: (BackupLocation) -> Unit,
+    restorePreviewState: StateFlow<BackupViewModel.RestorePreview?>,
+    hasSafetyBackupState: StateFlow<Boolean>,
+    onConfirmRestore: () -> Unit,
+    onCancelRestore: () -> Unit,
+    onUndoRestore: () -> Unit,
     onCleanupProfiles: () -> Unit,
     onWebDavSave: (WebDavConfig) -> Unit,
     onBackClick: () -> Unit
 ) {
     val isLoading by isLoadingState.collectAsState()
     val currentWebDavConfig by webDavConfigState.collectAsState()
+    val restorePreview by restorePreviewState.collectAsState()
+    val hasSafetyBackup by hasSafetyBackupState.collectAsState()
+    var showUndoDialog by remember { mutableStateOf(false) }
     var showBackupDialog by remember { mutableStateOf(false) }
     var showRestoreDialog by remember { mutableStateOf(false) }
     var showCleanupDialog by remember { mutableStateOf(false) }
@@ -192,6 +209,20 @@ fun BackupScreen(
                 icon = painterResource(R.drawable.ic_restore_24dp),
                 title = stringResource(R.string.title_configuration_restore),
                 onClick = { showRestoreDialog = true }
+            )
+            if (hasSafetyBackup) {
+                SettingsMenuItem(
+                    icon = painterResource(R.drawable.ic_restore_24dp),
+                    title = stringResource(R.string.hamin_backup_undo_title),
+                    subtitle = stringResource(R.string.hamin_backup_undo_desc),
+                    onClick = { showUndoDialog = true }
+                )
+            }
+            Text(
+                text = stringResource(R.string.hamin_backup_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )
             SettingsMenuItem(
                 icon = painterResource(R.drawable.ic_delete_24dp),
@@ -232,6 +263,29 @@ fun BackupScreen(
                 onRestoreOptionSelected(location)
             },
             onDismiss = { showRestoreDialog = false }
+        )
+    }
+    restorePreview?.let { preview ->
+        ConfirmDialog(
+            title = stringResource(R.string.hamin_backup_preview_title),
+            message = stringResource(
+                R.string.hamin_backup_preview_message,
+                preview.profiles,
+                preview.subscriptions,
+                if (preview.hasSettings) stringResource(R.string.hamin_yes) else stringResource(R.string.hamin_no),
+                preview.files.joinToString(", ")
+            ),
+            confirmText = stringResource(R.string.title_configuration_restore),
+            onConfirm = onConfirmRestore,
+            onDismiss = onCancelRestore
+        )
+    }
+    if (showUndoDialog) {
+        ConfirmDialog(
+            title = stringResource(R.string.hamin_backup_undo_title),
+            message = stringResource(R.string.hamin_backup_undo_confirm),
+            onConfirm = onUndoRestore,
+            onDismiss = { showUndoDialog = false }
         )
     }
     if (showCleanupDialog) {

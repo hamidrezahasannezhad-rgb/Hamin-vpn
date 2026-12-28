@@ -197,6 +197,175 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
         }
     }
 
+    // ---------- HAMIN: restore preview, confirmation and safety backup ----------
+
+    /** What a backup file holds, read from its MMKV files before anything is restored. */
+    data class RestorePreview(
+        val zipPath: String,
+        val files: List<String>,
+        val recognized: Boolean,
+        val profiles: Int,
+        val subscriptions: Int,
+        val hasSettings: Boolean,
+    )
+
+    private val _restorePreview = MutableStateFlow<RestorePreview?>(null)
+    val restorePreview: StateFlow<RestorePreview?> = _restorePreview.asStateFlow()
+
+    private val _hasSafetyBackup = MutableStateFlow(false)
+    val hasSafetyBackup: StateFlow<Boolean> = _hasSafetyBackup.asStateFlow()
+
+    private val safetyDir: File get() = File(app.filesDir, SAFETY_DIR)
+
+    fun refreshSafetyBackupState() {
+        _hasSafetyBackup.value = latestSafetyBackup() != null
+    }
+
+    private fun latestSafetyBackup(): File? =
+        safetyDir.listFiles { f -> f.isFile && f.name.endsWith(".zip") }?.maxByOrNull { it.lastModified() }
+
+    /** Copies the chosen file, reads what it holds, and asks for confirmation (see [restorePreview]). */
+    fun previewRestoreFromUri(cacheDir: File, uri: Uri) {
+        launchFileOperation("read backup") {
+            val zip = File(cacheDir, "restore_preview_${System.currentTimeMillis()}.zip")
+            app.contentResolver.openInputStream(uri)?.use { input ->
+                zip.outputStream().use { input.copyTo(it) }
+            } ?: throw IOException("Unable to open input stream for Uri: $uri")
+            showPreview(cacheDir, zip)
+        }
+    }
+
+    /** Downloads the WebDAV backup, reads what it holds, and asks for confirmation. */
+    fun previewRestoreViaWebDav(cacheDir: File) {
+        val config = _webDavConfig.value
+        if (config == null || config.baseUrl.isEmpty()) {
+            toastError(R.string.title_webdav_config_setting_unknown)
+            return
+        }
+        launchFileOperation("download WebDAV backup") {
+            val zip = File(cacheDir, "restore_preview_${System.currentTimeMillis()}.zip")
+            WebDavManager.init(config)
+            if (!WebDavManager.downloadFile(AppConfig.WEBDAV_BACKUP_FILE_NAME, zip)) {
+                zip.delete()
+                toastError(R.string.toast_failure)
+                return@launchFileOperation
+            }
+            showPreview(cacheDir, zip)
+        }
+    }
+
+    private suspend fun showPreview(cacheDir: File, zip: File) {
+        val preview = inspectBackup(cacheDir, zip)
+        if (preview == null) {
+            zip.delete()
+            toastError(R.string.hamin_backup_not_a_backup)
+            return
+        }
+        _restorePreview.value = preview
+    }
+
+    private fun inspectBackup(cacheDir: File, zip: File): RestorePreview? {
+        val dir = File(cacheDir, "restore_inspect_${System.nanoTime()}")
+        try {
+            if (!ZipUtil.unzipToFolder(zip, dir.absolutePath)) return null
+            val names = dir.walkTopDown().filter { it.isFile }.map { it.name }.toList()
+            val ids = names.filterNot { it.endsWith(".crc") }.toSet()
+            val recognized = ids.any { it in KNOWN_MMKV_IDS }
+            if (!recognized) return null
+            // The MMKV files sit at the archive root (MMKV.backupAllToDirectory); count keys without touching live data.
+            val root = names.firstOrNull { it == "PROFILE_FULL_CONFIG" || it == "SUB" }
+                ?.let { n -> dir.walkTopDown().first { it.name == n }.parentFile } ?: dir
+            fun countKeys(id: String): Int {
+                if (!File(root, id).exists()) return 0
+                val kv = MMKV.mmkvWithID(id, MMKV.SINGLE_PROCESS_MODE, null, root.absolutePath) ?: return 0
+                return try {
+                    kv.count().toInt()
+                } finally {
+                    kv.close()
+                }
+            }
+            return RestorePreview(
+                zipPath = zip.absolutePath,
+                files = ids.sorted(),
+                recognized = true,
+                profiles = countKeys("PROFILE_FULL_CONFIG"),
+                subscriptions = countKeys("SUB"),
+                hasSettings = "SETTING" in ids,
+            )
+        } catch (e: Exception) {
+            LogUtil.e(AppConfig.TAG, "HAMIN: failed to inspect backup", e)
+            return null
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    fun cancelRestore() {
+        _restorePreview.value?.let { File(it.zipPath).delete() }
+        _restorePreview.value = null
+    }
+
+    /** Restores the previewed file, after a safety backup of the current data. */
+    fun confirmRestore(cacheDir: File) {
+        val preview = _restorePreview.value ?: return
+        _restorePreview.value = null
+        launchFileOperation("restore backup") {
+            val zip = File(preview.zipPath)
+            try {
+                if (!makeSafetyBackup(cacheDir)) {
+                    toastError(R.string.hamin_backup_safety_failed)
+                    return@launchFileOperation
+                }
+                if (performRestore(cacheDir, zip)) {
+                    toastSuccess(R.string.toast_success)
+                    _viewModelEvent.send(BackupViewModelEvent.RestoreSuccess)
+                } else {
+                    toastError(R.string.hamin_backup_restore_failed)
+                }
+            } finally {
+                zip.delete()
+                refreshSafetyBackupState()
+            }
+        }
+    }
+
+    /** Puts back the data as it was before the last restore. */
+    fun restoreSafetyBackup(cacheDir: File) {
+        val backup = latestSafetyBackup() ?: return
+        launchFileOperation("undo restore") {
+            if (performRestore(cacheDir, backup)) {
+                backup.delete()
+                toastSuccess(R.string.toast_success)
+                _viewModelEvent.send(BackupViewModelEvent.RestoreSuccess)
+            } else {
+                toastError(R.string.toast_failure)
+            }
+            refreshSafetyBackupState()
+        }
+    }
+
+    /** Zips the current MMKV data into the app's private files (the last [SAFETY_KEEP] are kept). */
+    private fun makeSafetyBackup(cacheDir: File): Boolean {
+        val snapshot = File(cacheDir, "safety_${System.nanoTime()}")
+        return try {
+            if (MMKV.backupAllToDirectory(snapshot.absolutePath) <= 0) return false
+            safetyDir.mkdirs()
+            val target = File(safetyDir, "pre_restore_${System.currentTimeMillis()}.zip")
+            val ok = ZipUtil.zipFromFolder(snapshot.absolutePath, target.absolutePath)
+            if (!ok) target.delete()
+            safetyDir.listFiles { f -> f.isFile && f.name.endsWith(".zip") }
+                ?.sortedByDescending { it.lastModified() }
+                ?.drop(SAFETY_KEEP)
+                ?.forEach { it.delete() }
+            ok
+        } catch (e: Exception) {
+            LogUtil.e(AppConfig.TAG, "HAMIN: safety backup failed", e)
+            false
+        } finally {
+            snapshot.deleteRecursively()
+        }
+    }
+
     private fun launchFileOperation(operation: String, block: suspend () -> Unit) {
         if (isLoading.value) return
         launchLoading {
@@ -250,4 +419,12 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
                 backupDir.deleteRecursively()
             }
         }
+
+    companion object {
+        private const val SAFETY_DIR = "hamin_safety_backups"
+        private const val SAFETY_KEEP = 2
+
+        /** MMKV ids the app (and PattNG / v2rayNG, which share this storage layout) writes, see MmkvManager. */
+        private val KNOWN_MMKV_IDS = setOf("MAIN", "PROFILE_FULL_CONFIG", "SERVER_RAW", "SERVER_AFF", "SUB", "ASSET", "SETTING")
+    }
 }
