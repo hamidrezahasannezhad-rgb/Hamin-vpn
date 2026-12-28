@@ -1,0 +1,52 @@
+# HAMIN VPN Aurora — project status
+
+Updated: 2026-12-28 (Asia/Tehran). Branch: `hamin/aurora-phase1` (repo `hamidrezahasannezhad-rgb/Hamin-vpn`, private).
+Version: **2.5.0**, versionCode **4000768**, applicationId `com.hamin.vpn`.
+
+Legend: ✅ done and tested · 🟡 implemented, needs real-device test · 🔵 in progress · 🔴 not done / blocked.
+"Tested" = compiled and covered by the unit-test run in the sandbox. **No Phase 1 build has been installed on a phone.**
+
+## Summary
+| Area | Status | Notes |
+|---|---|---|
+| Source ↔ installed APK match | ✅ | 2.4.7/4000767 = `7b3b758a`, CI run 52288546936 (cert-matched; AUDIT in `/workspace/repos/aurora-audit/AUDIT.md`, outside repo) |
+| Baseline backup | ✅ | tag `aurora-baseline-2026-12-28`, branch `backup/aurora-baseline-2026-12-28` |
+| Compile (playstore/fdroid × debug/release Kotlin) | ✅ | sandbox, see TEST_REPORT.md |
+| Unit tests CI runs (`testPlaystoreDebugUnitTest`, `testFdroidDebugUnitTest`) | ✅ | see TEST_REPORT.md for counts |
+| Navigation (5 tabs) | 🟡 | |
+| Servers / config manager / manual selection | 🟡 | |
+| Real ping (TCP + real delay), active config on Home | 🟡 | |
+| Map origin/exit from real data only | 🟡 | |
+| Subscriptions tab | 🟡 | |
+| Import sheet with preview | 🟡 | |
+| Backup & Restore (preview, safety copy, undo) | 🟡 | PattNG zip restore untested |
+| About / Privacy | 🟡 | "Check for updates" not offered (KNOWN_ISSUES #5) |
+| Rebrand sweep + Aurora theme (light/dark/AMOLED) | 🟡 | layouts of inherited screens unchanged |
+| CI release signing with permanent key | 🟡 | workflow changed (e56be586); secrets not yet added; not run |
+| Installable Phase 1 APK | 🔴 | needs a `hamin-build` run (owner adds secrets first); local APK cannot include native cores |
+| Device tests (A73) | 🔴 | Pending Device Test |
+| Phase 2 / 3 | 🔴 | ROADMAP.md |
+
+## Signing
+- Permanent HAMIN release key (outside the repo): CN=HAMIN VPN, O=HAMIN, C=IR, RSA 4096, 2026-12-28 → 2057-12-28,
+  alias `hamin-release`, cert **SHA-256 `67:64:63:C4:D8:0C:1D:4C:C1:D3:4F:11:E5:6E:9E:7A:3B:18:D3:76:EB:87:3C:DD:F5:3A:6C:6F:EE:F1:6D:8B`**.
+- Secrets to add in GitHub: `HAMIN_KEYSTORE_B64`, `HAMIN_KEYSTORE_PASSWORD`, `HAMIN_KEY_ALIAS`, `HAMIN_KEY_PASSWORD`.
+- Release runs fail without them; `signing=test` produces TEST-named APKs with a throw-away key.
+- Installed 2.4.7 build uses a lost throw-away key → one uninstall before the first release-signed install; after that,
+  in-place updates (upgrade test = Pending Device Test, procedure in BUILD_INSTRUCTIONS.md §4).
+
+## Engines (from pins / submodules; versions read from the 2.4.7 APK built from the same pins)
+| Engine | Version |
+|---|---|
+| Xray (patched) | `patterniha/xray-core v0.0.0-20261222204406-9af0f0cd3a00` (replaces xtls v1.260327.1-…676eaf66f8f0), Go 1.27.4, AndroidLibXrayLite @ a1798deb |
+| Aether | 2.5.4, submodule @ 84b2eb3c |
+| Psiphon tunnel-core | 83aa73b9b982 (2026-08-28), Go 1.26.11 |
+| lyrebird (Tor PT) | fc105a03c0e0 (2026-03-12) |
+| hev-socks5-tunnel | 2.5, submodule @ 74a76b9e |
+| Upstream base | PattNG 2.4.7-P85 (`PATTNG_COMMIT` 68caae91) |
+
+Pins are unchanged in Phase 1. P86/P87 port is handled by another agent on a separate branch.
+
+## Next step
+Owner adds the four secrets → dispatch `hamin-build.yml` (`gradle_mode=strict`, `signing=release`) on
+`hamin/aurora-phase1` → deliver `HAMIN-VPN_2.5.0_arm64-v8a.apk` + SHA-256 → device test checklist (TEST_REPORT.md).

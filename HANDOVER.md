@@ -1,0 +1,67 @@
+# HAMIN VPN Aurora — handover
+
+Read first: PROJECT_STATUS.md (state), KNOWN_ISSUES.md, BUILD_INSTRUCTIONS.md, TEST_REPORT.md, ROADMAP.md, CHANGELOG.md.
+Owner's master instructions: `/workspace/files/uploads/pasted-text-1077d17bf831.txt` (Persian; sections 1–27).
+Audit of the starting point: `/workspace/repos/aurora-audit/AUDIT.md` (outside the repo).
+
+## Current state
+- Branch `hamin/aurora-phase1` in `hamidrezahasannezhad-rgb/Hamin-vpn`; working clone `/workspace/repos/aurora`.
+- Phase 1 features implemented and committed; compile + CI unit tests pass in the sandbox; **no device test, no
+  Phase 1 APK yet**.
+- Last commit: see `git log -1` (this file is committed in the docs commit at the branch head).
+- Last successful build: CI run **52288546936** (2026-12-28, `hamin/aurora` @ 7b3b758a, 2.4.7/4000767, throw-away TEST key).
+  No CI run has been made for Phase 1.
+
+## Version and signing
+- 2.5.0 / 4000768 / `com.hamin.vpn` (`V2rayNG/app/build.gradle.kts` top constants).
+- Permanent release key exists outside the repo (never read `/workspace/secure`, never commit a keystore).
+  Cert SHA-256 `67:64:63:C4:D8:0C:1D:4C:C1:D3:4F:11:E5:6E:9E:7A:3B:18:D3:76:EB:87:3C:DD:F5:3A:6C:6F:EE:F1:6D:8B`
+  (CN=HAMIN VPN, O=HAMIN, C=IR, RSA 4096, alias `hamin-release`, valid to 2057-12-28).
+- CI `signing=release` requires secrets `HAMIN_KEYSTORE_B64`, `HAMIN_KEYSTORE_PASSWORD`, `HAMIN_KEY_ALIAS`,
+  `HAMIN_KEY_PASSWORD` (owner adds them) and fails otherwise; APK cert verified against the fingerprint.
+- Owner must uninstall the 2.4.7 build once (lost key).
+
+## Engines
+Xray patched (`patterniha/xray-core 9af0f0cd3a00`, AndroidLibXrayLite a1798deb, Go 1.27.4), Aether 2.5.4 (84b2eb3c),
+Psiphon tunnel-core 83aa73b9b982, lyrebird fc105a03c0e0, hev-socks5-tunnel 2.5 (74a76b9e); base PattNG 2.4.7-P85.
+Pins in `ci/pins.env` — **do not change them on this branch** (P86/P87 port is another agent's branch).
+
+## Files changed in Phase 1 (vs 7b3b758a)
+New: `ui/mobile/hamin/{HaminRoot,HaminDesign,ServersScreen,ConfigVisuals,SubscriptionsScreen,ImportSheet,CountryResolver,
+HaminNetwork,HaminBuildInfo}.kt`, `vm/ConfigCatalog.kt`, `ui/mobile/PrivacyPolicyActivity.kt`, `res/drawable/ic_hamin_*.xml`,
+`res/values{,-fa}/strings_hamin.xml` (generated), `tools/strings/*`, root docs.
+Changed: `MainActivity`, `MainScreen`, `MainContract`, `MainViewModel`, `MainDataSource`, `MainRepository`,
+`AuroraHomeScreen`, `AuroraMapData`, `AngConfigManager`, `MmkvManager`, `SpeedtestManager`, `ServerAffiliationInfo`,
+`AppConfig`, `BackupActivity`, `BackupViewModel`, `AboutActivity`, `AboutViewModel`, `PerAppProxyViewModel`,
+`compose/Theme.kt`, `SettingsActivity`, `TvSettingsForm`, `values*/strings.xml`, `values/arrays.xml`, `AndroidManifest.xml`,
+`util/Utils.kt`, `app/build.gradle.kts`, `.github/workflows/hamin-build.yml`. (All paths under
+`V2rayNG/app/src/main/java/com/v2ray/ang/` or `V2rayNG/app/src/main/res/` unless shown.)
+
+## Architecture decisions
+- No rewrite: the five tabs are Compose inside the existing `MainActivity`; secondary screens stay Activities
+  (Settings, Routing, Per-app, Logcat, editors, Backup, About, Privacy) opened through `HaminHost`.
+- All configs are read through `ConfigCatalog` (every subscription group), so Home/Servers no longer depend on the
+  selected group (root cause R2 of the audit).
+- Tests reuse the engine's existing paths (`CoreTestService`/`RealPingWorkerService`, `measureV2rayDelay`); no fake values.
+- Map: no hard-coded or guessed locations. Origin = explicit user IP check (direct, only with consent); exit = IP info
+  through the tunnel; config country only from its name.
+- Backup format unchanged (MMKV zip, PattNG-compatible); restore adds preview, safety copy and undo.
+- Theme: one Aurora Material scheme in `compose/Theme.kt` applies to every inherited screen; dynamic color off by default;
+  theme mode "3" = AMOLED.
+- UI strings for HAMIN screens come from `tools/strings/` (en + fa).
+
+## Incomplete
+Installable APK (needs CI run), device tests, check-for-updates channel, glass redesign of inherited layouts,
+Phase 2/3 (ROADMAP.md).
+
+## Exact build commands
+CI (official): `gh workflow run hamin-build.yml --repo hamidrezahasannezhad-rgb/Hamin-vpn --ref hamin/aurora-phase1 -f gradle_mode=strict -f signing=release`
+Local compile/tests: see BUILD_INSTRUCTIONS.md §2 (`/workspace/work/tools/gradle.sh <log> <tasks>`, proxy `fwdproxy.py` first).
+
+## Needs a real device (Galaxy A73, Android 16, MCI)
+Everything in TEST_REPORT.md "Pending Device Test", including the in-place upgrade test (BUILD_INSTRUCTIONS.md §4).
+
+## Rules carried over
+Never commit `libv2ray.aar`, `local.properties`, keystores, passwords, tokens or personal configs. Don't touch
+`/workspace/repos/lab`. Don't trigger CI or create signing keys without the owner's go. Report build results and test
+results separately; nothing untested is called tested.
