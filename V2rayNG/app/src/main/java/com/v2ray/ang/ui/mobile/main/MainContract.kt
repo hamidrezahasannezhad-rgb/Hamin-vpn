@@ -39,7 +39,12 @@ data class MainUiState(
      * PattNG: a move of a profile the storage refused, still to be told, by a number of its own, so that a refusal set
      * again right after the last one was told is told too; null when none, see [MainAction.MoveRefusalShown].
      */
-    val moveRefusal: Int? = null
+    val moveRefusal: Int? = null,
+    /**
+     * HAMIN: the last current-server test of this connection (delay, then exit IP and country looked up through the
+     * tunnel); null when none was run since the service started or the selection changed.
+     */
+    val lastConnectionTest: ConnectionTestResult? = null,
 )
 
 /**

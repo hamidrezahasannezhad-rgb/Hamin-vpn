@@ -164,6 +164,10 @@ class MainViewModel(
     private val testRequests = MainTestRequests()
     private var bulkTestJob: Job? = null
 
+    /** HAMIN: every config across subscriptions, for the Servers tab, the Home card and the map; read on demand. */
+    private val catalog = ConfigCatalog(dataSource, viewModelScope)
+    val catalogState: StateFlow<CatalogState> = catalog.state
+
     private val initialPageReady = CompletableDeferred<Unit>()
 
     /**
@@ -223,11 +227,18 @@ class MainViewModel(
             is MainServiceEvent.MeasureDelayResult -> {
                 // PattNG: the delay, then the IP lookup, of this request only; a late reply to an older one changes nothing.
                 if (!uiState.value.isRunning || !testRequests.answerCurrent(event.requestId)) return
-                _uiState.update { it.copy(isTesting = testRequests.isTesting, status = MainStatus.ConnectionTest(event.result)) }
+                _uiState.update {
+                    it.copy(
+                        isTesting = testRequests.isTesting,
+                        status = MainStatus.ConnectionTest(event.result),
+                        lastConnectionTest = event.result,
+                    )
+                }
             }
 
             is MainServiceEvent.MeasureConfigSuccess -> {
                 val request = testRequests.bulk?.takeIf { it.id == event.requestId } ?: return
+                catalog.onTestResult(event.result.guid, event.result.delayMillis)
                 queueTestResult(event.result, request)
             }
 
@@ -255,9 +266,13 @@ class MainViewModel(
 
             is MainServiceEvent.MeasureConfigCancelled -> onTestsFinished(event.requestId, cancelled = true)
 
-            MainServiceEvent.ServersChanged -> setupGroupTab(forceRefresh = true)
+            MainServiceEvent.ServersChanged -> {
+                setupGroupTab(forceRefresh = true)
+                catalog.reload()
+            }
             MainServiceEvent.SubUpdateFinish -> {
                 setupGroupTab(forceRefresh = true)
+                catalog.reload()
             }
         }
     }
@@ -355,7 +370,10 @@ class MainViewModel(
         when (action) {
             MainAction.Initialize -> initialize()
             MainAction.RefreshServiceState -> queryServiceState()
-            MainAction.RefreshGroups -> setupGroupTab(forceRefresh = true)
+            MainAction.RefreshGroups -> {
+                setupGroupTab(forceRefresh = true)
+                catalog.reload()
+            }
             MainAction.TestAllServers -> testAllRealPing(true)
             MainAction.TestRealAllServers -> testAllRealPing()
             MainAction.RemoveAllServers -> removeAllServerAsync()
@@ -557,12 +575,26 @@ class MainViewModel(
         val resolved = when {
             groups.isEmpty() -> ""
             groups.any { it.id == current } -> current
-            else -> groups.first().id
+            else -> preferredGroup(groups)
         }
         if (resolved != current) {
             setSelectedSubscriptionId(resolved)
         }
         return resolved
+    }
+
+    /**
+     * HAMIN: the group to show when the stored one is gone: the selected server's own group, else the first group that
+     * has servers (the internal Default group is listed first and is usually empty), else the first group.
+     */
+    private fun preferredGroup(groups: List<GroupMapItem>): String {
+        val selectedGroup = getSelectServer()?.let { decodeServerConfig(it) }
+            ?.let { locateProfileGroupId(it.subscriptionId, groups) }
+        if (selectedGroup != null) return selectedGroup
+        if (groups.size > 1) {
+            groups.firstOrNull { it.id.isNotEmpty() && getServerGuidList(it.id).isNotEmpty() }?.let { return it.id }
+        }
+        return groups.first().id
     }
 
     private fun radialPreloadOrder(groups: List<GroupMapItem>, selectedIndex: Int): List<String> {
@@ -664,20 +696,27 @@ class MainViewModel(
         }
     }
 
-    private fun importBatchConfig(configText: String) {
+    private fun importBatchConfig(configText: String) = importConfigText(configText, uiState.value.selectedGroupId)
+
+    /** Imports [configText] (links, a subscription URL, or a full config) into the group [subscriptionId]. */
+    fun importConfigText(configText: String, subscriptionId: String) {
         launchLoading {
             withContext(ioDispatcher) {
                 try {
                     val (count, countSub) = importBatchConfigFromText(
-                        configText, uiState.value.selectedGroupId, true
+                        configText, subscriptionId, true
                     )
                     when {
                         count > 0 -> {
                             toast(getString(R.string.title_import_config_count, count))
                             setupGroupTab(forceRefresh = true)
+                            catalog.reload()
                         }
 
-                        countSub > 0 -> setupGroupTab(forceRefresh = true)
+                        countSub > 0 -> {
+                            setupGroupTab(forceRefresh = true)
+                            catalog.reload()
+                        }
                         else -> toastError(R.string.toast_failure)
                     }
                 } catch (cancelled: CancellationException) {
@@ -904,7 +943,11 @@ class MainViewModel(
 
     fun updateSelectedGuid(guid: String) {
         setSelectServer(guid)
-        _uiState.update { it.copy(selectedGuid = guid) }
+        _uiState.update {
+            // HAMIN: an exit IP looked up for another server no longer applies.
+            if (it.selectedGuid == guid) it.copy(selectedGuid = guid)
+            else it.copy(selectedGuid = guid, lastConnectionTest = null)
+        }
     }
 
     fun refreshSelectedGuid() {
@@ -921,6 +964,7 @@ class MainViewModel(
             if (!removeServer(guid)) toastError(R.string.toast_failure)
             cacheMutex.withLock { groupDataCache.clear() }
             setupGroupTab(forceRefresh = true).join()
+            catalog.reload()
         }
     }
 
@@ -1006,6 +1050,7 @@ class MainViewModel(
 
     // ---------- Testing ----------
     fun cancelAllPing() {
+        catalog.onTestsEnded()
         bulkTestJob?.cancel()
         bulkTestJob = null
         testRequests.cancelBulk()
@@ -1090,6 +1135,7 @@ class MainViewModel(
 
     private fun onTestsFinished(requestId: String, cancelled: Boolean = false) {
         if (testRequests.completeBulk(requestId) == null) return
+        catalog.onTestsEnded()
         // The service may have saved results that the UI hasn't flushed yet.
         if (cancelled) cancelPendingTestResults()
         resetTestStatus()
@@ -1128,8 +1174,73 @@ class MainViewModel(
             state.copy(
                 isRunning = running,
                 isTesting = testRequests.isTesting,
-                status = runningStatus(state.status, state.isRunning, running, clearTestingText)
+                status = runningStatus(state.status, state.isRunning, running, clearTestingText),
+                // HAMIN: an exit IP belongs to one connection; a stop, or a fresh start, forgets it.
+                lastConnectionTest = if (!running || (running && !state.isRunning)) null else state.lastConnectionTest,
             )
+        }
+    }
+
+    // ---------- HAMIN: config catalog (Servers tab, Home card, map) ----------
+
+    /** Starts reading the catalog, once; later changes reload it. */
+    fun activateCatalog() = catalog.activate()
+
+    fun reloadCatalog() = catalog.reload()
+
+    /**
+     * HAMIN: tests exactly [guids], by TCP connect time ([onlyTcp]) or by a real request through each config (the delay
+     * test URL), in the test service, which runs beside the active connection without restarting it. Results are stored
+     * with their time and reported one by one.
+     */
+    fun testServers(guids: List<String>, onlyTcp: Boolean) {
+        val unique = guids.distinct()
+        if (unique.isEmpty()) return
+        cancelAllPing()
+        val request = testRequests.beginBulk("")
+        catalog.onTestStarted(unique, onlyTcp)
+        _uiState.update { it.copy(isTesting = true, status = MainStatus.Testing) }
+        val message = TestServiceMessage(
+            key = AppConfig.MSG_MEASURE_CONFIG_START,
+            subscriptionId = "",
+            serverGuids = unique,
+            onlyTcp = onlyTcp
+        )
+        bulkTestJob = viewModelScope.launch {
+            withContext(ioDispatcher) {
+                clearAllTestDelayResults(unique)
+            }
+            sendMsg2TestService(message, request.id)
+        }
+    }
+
+    fun dismissTestSummary() = catalog.dismissProgress()
+
+    fun setFavorite(guid: String, favorite: Boolean) = catalog.setFavorite(guid, favorite)
+
+    /** HAMIN: removes [guids], never the selected server; tells how many the storage removed. */
+    fun removeServers(guids: Collection<String>) {
+        val selected = uiState.value.selectedGuid
+        val targets = guids.filter { it != selected }
+        if (targets.isEmpty()) {
+            if (guids.isNotEmpty()) toast(R.string.toast_action_not_allowed)
+            return
+        }
+        viewModelScope.launch(ioDispatcher) {
+            val removed = targets.count { removeServer(it) }
+            cacheMutex.withLock { groupDataCache.clear() }
+            setupGroupTab(forceRefresh = true).join()
+            catalog.reload()
+            toast(getString(R.string.title_del_config_count, removed))
+        }
+    }
+
+    /** HAMIN: copies the share links of [guids] (custom configs are skipped by the exporter). */
+    fun exportServers(guids: List<String>) {
+        launchLoading {
+            val count = withContext(ioDispatcher) { shareNonCustomConfigsToClipboard(guids) }
+            if (count > 0) toast(getString(R.string.title_export_config_count, count))
+            else toastError(R.string.toast_failure)
         }
     }
 
