@@ -1,0 +1,57 @@
+# Test report — HAMIN VPN Aurora 2.5.0 (Phase 1)
+
+Date: 2026-12-28 (Asia/Tehran). Environment: development sandbox (aarch64 Linux, JDK 21.0.13, Android SDK 37.1,
+Gradle 9.9.4 with `--dependency-verification strict`, CI-built `libv2ray.aar`). **No phone test has been run.**
+
+Build results and test results are listed separately. ✅ = actually run and passed here.
+
+## A. Build verification (sandbox)
+| Check | Result |
+|---|---|
+| `:app:compilePlaystoreDebugKotlin :app:compileFdroidDebugKotlin :app:compilePlaystoreReleaseKotlin :app:compileFdroidReleaseKotlin` | ✅ BUILD SUCCESSFUL, 0 errors (warnings only, inherited code) |
+| `:app:assemblePlaystoreDebug -PABI_FILTERS=arm64-v8a` | ✅ BUILD SUCCESSFUL → `V2rayNG/app/build/outputs/apk/playstore/debug/HAMIN-VPN_2.5.0_arm64-v8a.apk` (77.5 MB, sandbox only) |
+| Debug APK badging (aapt2) | ✅ `com.hamin.vpn`, versionCode 4000768, versionName 2.5.0, minSdk 29, compileSdk 37 |
+| Debug APK signature (apksigner) | ✅ v2 verified, one signer (Android debug key) |
+| CI signature-check script (extracted from `hamin-build.yml`, run on the debug APK) | ✅ release mode rejects a non-HAMIN cert (exit 1); test mode passes; release mode passes when the expected fingerprint matches; keytool fingerprint parsing checked on the debug keystore |
+| `release` signing with the permanent key, `assembleRelease` | 🔴 not run (CI only; secrets not yet in the repo) |
+
+**The local debug APK is not an installable test build.** It contains only `libgojni.so` (Xray), `libmmkv.so` and
+AndroidX helpers; the Aether, Psiphon, lyrebird and hev-socks5-tunnel libraries are built only in CI (the sandbox
+has no NDK/Go/Rust), `psiphon_servers.dat` is absent, and it is signed with the Android debug key. Do not give it to
+the owner.
+
+## B. Unit tests (the tasks CI runs)
+| Task | Tests | Failures | Errors | Skipped |
+|---|---|---|---|---|
+| `:app:testPlaystoreDebugUnitTest` | 1092 | 0 | 0 | 0 | 
+| `:app:testFdroidDebugUnitTest` | 1092 | 0 | 0 | 0 |
+
+✅ Both passed (BUILD SUCCESSFUL, 100 test classes each). No pre-existing failures. Note: the unit tests cover the
+inherited engine/config code; the new Phase 1 Compose screens have no unit tests.
+`licenseFdroidReleaseReport` (CI step) was not run locally.
+
+## C. Pending Device Test (Galaxy A73, Android 16, MCI) — none run yet
+Install: uninstall the old 2.4.7 build once, install the CI `HAMIN-VPN_2.5.0_arm64-v8a.apk` (release-signed).
+
+| # | Test | Status |
+|---|---|---|
+| 1 | App starts; five tabs switch; back button behaviour | 🟡 Pending Device Test |
+| 2 | Add subscription URL, update, configs appear in Servers with names/protocols | 🟡 Pending Device Test |
+| 3 | Import from clipboard / QR / gallery QR / file; preview counts valid/invalid/duplicate | 🟡 Pending Device Test |
+| 4 | Select a config manually (any subscription); Home card shows it; Connect uses it | 🟡 Pending Device Test |
+| 5 | TCP ping and real-delay test: one / selected / shown / all; progress; cancel; sort by result | 🟡 Pending Device Test |
+| 6 | Tests while connected (beside the active tunnel) | 🟡 Pending Device Test |
+| 7 | After connect: exit IP/country from the tunnel test; map exit; "Unknown" when not measured | 🟡 Pending Device Test |
+| 8 | "Check my IP" before connect (consent dialog, warning when another VPN is active) | 🟡 Pending Device Test |
+| 9 | Favorites, multi-select delete, duplicate finder, search, filters | 🟡 Pending Device Test |
+| 10 | Subscriptions tab: update one/all, enable/disable, edit, delete, traffic/expiry display | 🟡 Pending Device Test |
+| 11 | Backup to file + WebDAV; restore preview; restore a **PattNG** backup zip; undo last restore | 🟡 Pending Device Test |
+| 12 | About: "HAMIN VPN Aurora 2.5.0", version code 4000768, build number, core versions, What's new, Privacy, licenses | 🟡 Pending Device Test |
+| 13 | Theme: light / dark / AMOLED / dynamic color toggle across Settings, Routing, Per-app, Logs | 🟡 Pending Device Test |
+| 14 | Persian UI / RTL on the new screens | 🟡 Pending Device Test |
+| 15 | Engines: Xray configs, Aether/WARP/MASQUE, Psiphon, Tor PT connect | 🟡 Pending Device Test |
+| 16 | Stability 5 / 15 / 30 / 60 / 120 min, screen off, Wi-Fi ↔ mobile switch, battery optimisation | 🟡 Pending Device Test |
+| 17 | Many configs (hundreds): list scroll, test-all memory/CPU | 🟡 Pending Device Test |
+| 18 | **In-place upgrade**: two consecutive release builds, install 2nd over 1st, data kept (BUILD_INSTRUCTIONS.md §4) | 🟡 Pending Device Test |
+
+Screenshots: none yet (no device run).
