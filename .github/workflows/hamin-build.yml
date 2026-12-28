@@ -346,9 +346,13 @@ jobs:
             out=$("$bt/apksigner" verify --verbose --print-certs "$apk")
             echo "$out" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" \
               || { echo "::error::$(basename "$apk") has no valid v2 signature"; status=1; }
-            fp=$(echo "$out" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1 | tr 'a-f' 'A-F' | sed 's/../&:/g; s/:$//')
-            n=$(echo "$out" | grep -c '^Signer #[0-9]* certificate SHA-256 digest' || true)
-            [ "$n" = 1 ] || { echo "::error::$(basename "$apk") has $n signers"; status=1; }
+            # apksigner prints "Signer #1 certificate SHA-256 digest: …" (older) or "V2 Signer: certificate SHA-256 digest: …"
+            # (newer, one line per scheme); all must name the same single certificate.
+            n=$(echo "$out" | sed -n 's/^Number of signers: //p' | head -1)
+            [ "$n" = 1 ] || { echo "::error::$(basename "$apk") has ${n:-unknown} signers"; status=1; }
+            fps=$(echo "$out" | sed -n 's/^.*[Ss]igner[^:]*: certificate SHA-256 digest: //p; s/^Signer #[0-9]* certificate SHA-256 digest: //p' | sort -u)
+            [ "$(echo "$fps" | grep -c .)" = 1 ] || { echo "::error::$(basename "$apk") has no single signer certificate"; status=1; }
+            fp=$(echo "$fps" | head -1 | tr 'a-f' 'A-F' | sed 's/../&:/g; s/:$//')
             echo "$(basename "$apk"): signer SHA-256 $fp"
             if [ "$SIGNING_KIND" = release ] && [ "$fp" != "$HAMIN_RELEASE_CERT_SHA256" ]; then
               echo "::error::$(basename "$apk") is not signed with the HAMIN release key"; status=1
