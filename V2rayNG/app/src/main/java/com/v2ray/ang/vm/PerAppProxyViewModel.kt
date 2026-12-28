@@ -4,13 +4,10 @@ import android.app.Application
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.AppInfo
-import com.v2ray.ang.dto.UrlContentRequest
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsChangeManager
-import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.ui.mobile.AppSelection
 import com.v2ray.ang.util.AppManagerUtil
-import com.v2ray.ang.util.HttpUtil
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.CancellationException
@@ -172,35 +169,14 @@ class PerAppProxyViewModel(application: Application) : BaseViewModel(application
         enablePerAppProxyAndRestart()
     }
 
+    /**
+     * Selects the apps of the bundled proxy list (assets/proxy_package_name). HAMIN: the list is no longer downloaded
+     * from the upstream author's repository; the copy shipped with the app is used, offline.
+     */
     fun selectProxyAppAuto() {
         launchLoading {
-            val url = AppConfig.ANDROID_PACKAGE_NAME_LIST_URL
-            var content = withContext(Dispatchers.IO) {
-                HttpUtil.getUrlContent(
-                    UrlContentRequest(
-                        url = url,
-                        timeout = 5000
-                    )
-                )
-            }
-            if (content.isNullOrEmpty()) {
-                val proxyUsername = SettingsManager.getSocksUsername()
-                val proxyPassword = SettingsManager.getSocksPassword()
-                val httpPort = SettingsManager.getHttpPort()
-                content = withContext(Dispatchers.IO) {
-                    HttpUtil.getUrlContent(
-                        UrlContentRequest(
-                            url = url,
-                            timeout = 5000,
-                            httpPort = httpPort,
-                            proxyUsername = proxyUsername,
-                            proxyPassword = proxyPassword
-                        )
-                    )
-                } ?: ""
-            }
             val success = applyProxyAppList(
-                content = content,
+                content = "",
                 forceGoogleApps = true
             )
             if (success) {
