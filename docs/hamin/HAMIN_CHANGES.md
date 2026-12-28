@@ -38,3 +38,12 @@ App source and UI changed only by items 5, 7, 8, 11, 12, 13 and 14 (removal of d
 - Upstream .github/workflows/build.yml, test.yml and fastlane.yml changes are NOT taken: HAMIN keeps its own manually-triggered-only copies (hygiene rule: no automatic upstream publishing workflows).
 - build workflow: removed the line-10 sed insertion of ndkVersion (P85's app/build.gradle.kts sets it from the NDK_VERSION property and defaults to the pinned NDK 30.0.16248370); the APK build passes -PNDK_VERSION from ci/pins.env.
 - No rebrand, no release, no applicationId/signing change.
+
+## MISSION-02 (2026-12-28): HAMIN VPN rebrand (branch hamin/rebrand)
+
+- App name changed to `HAMIN VPN` in all resource locales, notification channel, About screens and launcher label. F-Droid and DEV app_name overrides set to HAMIN VPN.
+- applicationId changed from `com.patterniha.pattng` to `com.hamin.vpn` (F-Droid flavor suffix `.fdroid` gives `com.hamin.vpn.fdroid`). Launcher shortcuts target the new package. APK names use `HAMIN-VPN_...` (F-Droid: `HAMIN-VPN_fdroid_...`). Namespace stays `com.v2ray.ang`; versionName stays 2.4.7, versionCode 767.
+- Remaining PattNG branding removed: `PattNG` -> `HAMIN VPN` in localized strings; log export prefix is `HAMIN-VPN_logcat_`. License and upstream attribution text kept.
+- New adaptive icon and banner with the corrected navy/amber palette: Dark `#142B3A` background, warm amber `#FFCF98` -> `#E8A33A` shield, Dark H mark. Vector monochrome layer for themed icons. Drawer logo uses vector `ic_hamin_logo`. Old PattNG artwork and density mipmap PNGs removed. Store icon and `ic_launcher-web.png` replaced with the new 512px icon.
+- Mobile and TV About screens show the app name.
+- `main` untouched; CI ephemeral test signing only.

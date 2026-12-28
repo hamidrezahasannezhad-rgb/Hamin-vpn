@@ -113,6 +113,7 @@ fun AboutScreen(
             )
             // HAMIN: the inherited v2rayNG privacy policy link is removed until a HAMIN policy exists.
             VersionInfoBlock(
+                appName = stringResource(R.string.app_name),
                 versionText = viewModel.versionText,
                 appIdText = viewModel.appIdText
             )

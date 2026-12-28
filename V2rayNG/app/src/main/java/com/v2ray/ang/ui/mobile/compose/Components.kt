@@ -245,6 +245,7 @@ fun NavigationBarsBottomPadding(): PaddingValues {
 fun VersionInfoBlock(
     versionText: String,
     appIdText: String? = null,
+    appName: String? = null,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -253,6 +254,10 @@ fun VersionInfoBlock(
             .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        if (appName != null) {
+            Text(text = appName, style = MaterialTheme.typography.titleMedium)
+            Spacer(modifier = Modifier.height(4.dp))
+        }
         Text(text = versionText, style = MaterialTheme.typography.bodySmall)
         if (appIdText != null) {
             Spacer(modifier = Modifier.height(4.dp))
