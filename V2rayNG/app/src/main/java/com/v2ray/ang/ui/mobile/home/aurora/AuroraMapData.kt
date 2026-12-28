@@ -1,5 +1,9 @@
 package com.v2ray.ang.ui.mobile.home.aurora
 
+/**
+ * Offline dotted world map. HAMIN: the country points are approximate geographic centroids used only to place a
+ * country on this visual map; they are never shown as anyone's location.
+ */
 /** Offline dotted world map: Natural Earth 1:110m land sampled on a 4px grid (412-wide reference frame). */
 internal object AuroraMapData {
     const val REF_WIDTH = 412f
@@ -111,6 +115,31 @@ internal object AuroraMapData {
         AuroraCountry("pt", 39.4f, -8.2f),
         AuroraCountry("gr", 39.1f, 21.8f),
         AuroraCountry("hu", 47.2f, 19.5f),
+        AuroraCountry("hk", 22.3f, 114.2f),
+        AuroraCountry("lt", 55.2f, 23.9f),
+        AuroraCountry("lv", 56.9f, 24.6f),
+        AuroraCountry("ee", 58.6f, 25.0f),
+        AuroraCountry("bg", 42.7f, 25.5f),
+        AuroraCountry("rs", 44.0f, 21.0f),
+        AuroraCountry("md", 47.4f, 28.4f),
+        AuroraCountry("cy", 35.1f, 33.4f),
+        AuroraCountry("lu", 49.8f, 6.1f),
+        AuroraCountry("il", 31.0f, 34.9f),
+        AuroraCountry("eg", 26.8f, 30.8f),
+        AuroraCountry("za", -30.6f, 22.9f),
+        AuroraCountry("mx", 23.6f, -102.6f),
+        AuroraCountry("ar", -38.4f, -63.6f),
+        AuroraCountry("th", 15.9f, 100.9f),
+        AuroraCountry("vn", 14.1f, 108.3f),
+        AuroraCountry("tw", 23.7f, 121.0f),
+        AuroraCountry("bh", 26.0f, 50.6f),
+        AuroraCountry("kw", 29.3f, 47.5f),
+        AuroraCountry("om", 21.5f, 55.9f),
+        AuroraCountry("by", 53.7f, 28.0f),
+        AuroraCountry("is", 64.9f, -19.0f),
+        AuroraCountry("hr", 45.1f, 15.2f),
+        AuroraCountry("si", 46.2f, 14.9f),
+        AuroraCountry("sk", 48.7f, 19.7f),
     )
 }
 

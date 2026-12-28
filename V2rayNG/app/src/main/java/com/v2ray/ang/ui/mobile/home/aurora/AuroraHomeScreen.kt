@@ -1,7 +1,6 @@
 package com.v2ray.ang.ui.mobile.home.aurora
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
 import android.provider.Settings
@@ -10,9 +9,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -21,10 +23,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -34,17 +35,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -61,11 +67,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -82,34 +89,46 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.core.CoreServiceManager
-import com.v2ray.ang.ui.mobile.compose.ServerSelectListDialog
+import com.v2ray.ang.handler.SpeedtestManager
+import com.v2ray.ang.ui.mobile.hamin.CountryResolver
+import com.v2ray.ang.ui.mobile.hamin.FlagBadge
+import com.v2ray.ang.ui.mobile.hamin.HaminActionButton
+import com.v2ray.ang.ui.mobile.hamin.HaminChip
+import com.v2ray.ang.ui.mobile.hamin.HaminColors
+import com.v2ray.ang.ui.mobile.hamin.MiniTag
+import com.v2ray.ang.ui.mobile.hamin.SearchField
+import com.v2ray.ang.ui.mobile.hamin.healthColor
+import com.v2ray.ang.ui.mobile.hamin.isAnyVpnActive
+import com.v2ray.ang.ui.mobile.hamin.pingText
+import com.v2ray.ang.ui.mobile.hamin.rememberFlagBitmap
 import com.v2ray.ang.ui.mobile.main.MainAction
 import com.v2ray.ang.ui.mobile.main.MainStatus
 import com.v2ray.ang.ui.mobile.main.component.MainDestination
+import com.v2ray.ang.vm.ConfigEntry
+import com.v2ray.ang.vm.ConfigHealth
 import com.v2ray.ang.vm.MainViewModel
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class AuroraConnectionState { Disconnected, Connecting, Connected, Error }
+private enum class AuroraConnectionState { Disconnected, Connecting, Connected }
 
-private val CountryList = AuroraMapData.countries
-
-private fun countryName(code: String): String {
-    if (code.isEmpty()) return "—"
-    return runCatching {
-        Locale("", code.uppercase(Locale.US)).getDisplayCountry(Locale.getDefault())
-    }.getOrDefault(code.uppercase(Locale.US)).ifBlank { code.uppercase(Locale.US) }
+/** HAMIN: an ISO code as the map knows it, from an IP-info "country" value (a code, or a full English name). */
+internal fun normalizeCountry(value: String?): String? {
+    val v = value?.trim().orEmpty()
+    if (v.isEmpty()) return null
+    if (v.length == 2 && v.all { it.isLetter() }) return v.lowercase(Locale.ROOT).let { if (it == "uk") "gb" else it }
+    return CountryResolver.nameCodes(v).singleOrNull()
 }
-
-private fun pick(fa: String, en: String, rtl: Boolean): String = if (rtl) fa else en
 
 @Composable
 private fun rememberIsResumed(): Boolean {
@@ -152,16 +171,6 @@ private fun rememberAuroraClock(active: Boolean, reducedMotion: Boolean): Long {
 }
 
 @Composable
-private fun rememberFlag(code: String): ImageBitmap? {
-    val context = LocalContext.current
-    return remember(code) {
-        if (code.isEmpty()) null else runCatching {
-            context.assets.open("flags/$code.png").use { BitmapFactory.decodeStream(it).asImageBitmap() }
-        }.getOrNull()
-    }
-}
-
-@Composable
 private fun rememberMapBitmap(theme: AuroraTheme): ImageBitmap {
     return remember(theme) {
         val w = AuroraMapData.REF_WIDTH.toInt()
@@ -184,31 +193,54 @@ private fun rememberMapBitmap(theme: AuroraTheme): ImageBitmap {
     }
 }
 
+/** Countries that have configs, with counts and the best health among them, for the map and its chips. */
+private data class CountryGroup(val code: String, val total: Int, val available: Int, val failed: Int)
+
+/** Reference-frame position of a country on the dotted map (same projection the map image uses). */
+private fun refPoint(country: AuroraCountry): Offset =
+    Offset(190f + 1.18f * country.longitude, 135f - 1.18f * country.latitude)
+
+/**
+ * HAMIN home. Shows the server that is actually selected (by GUID, across all subscriptions), real test results only,
+ * the exit IP/country looked up through the tunnel after connecting, and the user's own IP only after an explicit,
+ * consented check while no VPN is active. Unknown values stay "Unknown"; the map is a visual aid, not a location.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AuroraHomeScreen(
     mainViewModel: MainViewModel,
     onAction: (MainAction) -> Unit,
     onNavigate: (MainDestination) -> Unit,
+    onOpenServers: () -> Unit = {},
+    onOpenSettingsTab: () -> Unit = { onNavigate(MainDestination.Settings) },
+    contentPadding: PaddingValues = PaddingValues(bottom = 108.dp),
 ) {
     val theme = MidnightAuroraTheme
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val configuration = LocalConfiguration.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { mainViewModel.activateCatalog() }
     val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
-    val selectedGuid = uiState.selectedGuid
-    val groupId = uiState.selectedGroupId
-    val groupStateFlow = remember(groupId) { mainViewModel.serverGroupState(groupId) }
-    val groupState by groupStateFlow.collectAsStateWithLifecycle()
-    val rows = groupState.rows
-    val selectedRow = rows.firstOrNull { it.guid == selectedGuid }
+    val catalog by mainViewModel.catalogState.collectAsStateWithLifecycle()
+    val selectedEntry = catalog.entry(uiState.selectedGuid)
 
     val isRunning = uiState.isRunning
     val status = uiState.status
+    var togglePending by remember { mutableStateOf(false) }
+    // Test states (Testing / TestProgress / ConnectionTest) while running are still a connected service: they do not
+    // mean "connecting" (fixes the old mapping that showed Connecting… during tests).
     val connectionState = when {
-        status is MainStatus.ConnectionTest && status.result.delayMillis < 0 -> AuroraConnectionState.Error
-        isRunning && status == MainStatus.Connected -> AuroraConnectionState.Connected
-        status is MainStatus.Connecting -> AuroraConnectionState.Connecting
-        isRunning -> AuroraConnectionState.Connecting
+        isRunning && status is MainStatus.Connecting -> AuroraConnectionState.Connecting
+        isRunning -> AuroraConnectionState.Connected
+        togglePending -> AuroraConnectionState.Connecting
         else -> AuroraConnectionState.Disconnected
+    }
+    LaunchedEffect(isRunning) { togglePending = false }
+    LaunchedEffect(togglePending) {
+        if (togglePending) {
+            delay(15_000L)
+            togglePending = false
+        }
     }
 
     val resumed = rememberIsResumed()
@@ -216,14 +248,49 @@ fun AuroraHomeScreen(
     val clockActive = resumed && connectionState != AuroraConnectionState.Disconnected
     val animTime = rememberAuroraClock(active = clockActive, reducedMotion = reducedMotion)
 
-    // Country route: only user-selected countries; unknown means no guessed route.
+    // Exit: only from the current-server test through the tunnel (delay, then IP lookup).
+    val exitTest = uiState.lastConnectionTest
+    val exitCode = if (isRunning) normalizeCountry(exitTest?.country) else null
+    val exitIp = if (isRunning) exitTest?.ipAddress else null
+    // Run that test once per connection, so the exit is real rather than assumed from the server's name.
+    LaunchedEffect(connectionState == AuroraConnectionState.Connected, uiState.selectedGuid) {
+        if (connectionState == AuroraConnectionState.Connected && uiState.lastConnectionTest == null) {
+            delay(1500L)
+            if (mainViewModel.uiState.value.isRunning && mainViewModel.uiState.value.lastConnectionTest == null &&
+                !mainViewModel.uiState.value.isTesting
+            ) {
+                onAction(MainAction.TestCurrentServer)
+            }
+        }
+    }
+
+    // Origin: only from an explicit, consented direct check while no VPN of ours runs.
     var originCode by rememberSaveable { mutableStateOf("") }
-    var destCode by rememberSaveable { mutableStateOf("") }
-    var pickerTarget by remember { mutableStateOf("") }
+    var originIp by rememberSaveable { mutableStateOf("") }
+    var originChecking by remember { mutableStateOf(false) }
+    var originFailed by remember { mutableStateOf(false) }
+    var showOriginConsent by remember { mutableStateOf(false) }
+
     var showServerPicker by remember { mutableStateOf(false) }
-    val origin = CountryList.firstOrNull { it.code == originCode }
-    val dest = CountryList.firstOrNull { it.code == destCode }
-    val destFlag = rememberFlag(destCode)
+    var countrySheet by rememberSaveable { mutableStateOf("") }
+
+    val countryGroups = remember(catalog.entries, catalog.testing) {
+        catalog.entries.filter { it.countryCode != null }
+            .groupBy { it.countryCode!! }
+            .map { (code, list) ->
+                CountryGroup(
+                    code = code,
+                    total = list.size,
+                    available = list.count { it.health(catalog.testing) == ConfigHealth.Available },
+                    failed = list.count { it.health(catalog.testing) == ConfigHealth.Failed },
+                )
+            }
+            .sortedByDescending { it.total }
+    }
+    val countryByCode = remember { AuroraMapData.countries.associateBy { it.code } }
+    val originCountry = countryByCode[originCode.ifEmpty { null }]
+    val exitCountry = exitCode?.let { countryByCode[it] }
+    val exitFlag = rememberFlagBitmap(exitCode)
 
     // Real session timer, counted from the moment the service is confirmed connected.
     var sessionStart by remember { mutableStateOf(0L) }
@@ -290,15 +357,9 @@ fun AuroraHomeScreen(
         }
     }
 
-    // Repeated taps must not start parallel requests: ignore taps until the state changes.
-    var togglePending by remember { mutableStateOf(false) }
-    LaunchedEffect(connectionState, isRunning) {
-        if (connectionState != AuroraConnectionState.Connecting) togglePending = false
-    }
-
     val routeAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
     val flagAlpha = remember { androidx.compose.animation.core.Animatable(1f) }
-    LaunchedEffect(originCode, destCode, connectionState) {
+    LaunchedEffect(originCode, exitCode, connectionState) {
         val target = when (connectionState) {
             AuroraConnectionState.Connected -> 1f
             AuroraConnectionState.Disconnected -> 0.18f
@@ -306,97 +367,110 @@ fun AuroraHomeScreen(
         }
         routeAlpha.animateTo(target, androidx.compose.animation.core.tween(theme.motion.routeFadeMs))
     }
-    LaunchedEffect(destCode) {
-        if (destCode.isNotEmpty()) {
+    LaunchedEffect(exitCode) {
+        if (!exitCode.isNullOrEmpty()) {
             flagAlpha.snapTo(0f)
             flagAlpha.animateTo(1f, androidx.compose.animation.core.tween(theme.motion.flagSwitchMs))
         }
     }
 
-    val connectedText = pick("متصل", "Connected", rtl)
-    val disconnectedText = pick("قطع", "Disconnected", rtl)
     val connectingText = (status as? MainStatus.Connecting)?.message?.takeIf { it.isNotBlank() }
-        ?: pick("در حال اتصال…", "Connecting…", rtl)
-    val errorText = pick("خطا", "Error", rtl)
+        ?: stringResource(R.string.hamin_state_connecting)
     val statusText = when (connectionState) {
-        AuroraConnectionState.Connected -> connectedText
+        AuroraConnectionState.Connected -> stringResource(R.string.hamin_state_connected)
         AuroraConnectionState.Connecting -> connectingText
-        AuroraConnectionState.Error -> errorText
-        AuroraConnectionState.Disconnected -> disconnectedText
+        AuroraConnectionState.Disconnected -> stringResource(R.string.hamin_state_disconnected)
     }
     val statusColor = when (connectionState) {
         AuroraConnectionState.Connected -> theme.accent
         AuroraConnectionState.Connecting -> theme.accentSoft
-        AuroraConnectionState.Error -> Color(0xFFFF8A80)
         AuroraConnectionState.Disconnected -> theme.secondaryText
     }
-
     val buttonDiameter = (configuration.screenWidthDp.dp * theme.buttonWidthFraction).coerceIn(140.dp, 240.dp)
+    val unknown = stringResource(R.string.hamin_unknown)
 
-    if (showServerPicker) {
-        ServerSelectListDialog(
-            options = rows.map { it.remarks }.distinct(),
-            selectedOption = selectedRow?.remarks,
-            title = pick("انتخاب سرور", "Choose server", rtl),
-            onSelected = { remark ->
-                val row = rows.firstOrNull { it.remarks == remark }
-                if (row != null) onAction(MainAction.SelectServer(row.guid))
-                showServerPicker = false
+    if (showOriginConsent) {
+        val otherVpn = remember { isAnyVpnActive(context) }
+        AlertDialog(
+            onDismissRequest = { showOriginConsent = false },
+            containerColor = HaminColors.SheetBackground,
+            title = { Text(stringResource(R.string.hamin_origin_check_title), color = Color.White) },
+            text = {
+                Text(
+                    stringResource(R.string.hamin_origin_check_message) +
+                        if (otherVpn) "\n\n" + stringResource(R.string.hamin_origin_other_vpn) else "",
+                    color = HaminColors.TextSecondary
+                )
             },
-            onDismiss = { showServerPicker = false }
+            confirmButton = {
+                TextButton(onClick = {
+                    showOriginConsent = false
+                    if (mainViewModel.uiState.value.isRunning) return@TextButton
+                    originChecking = true
+                    originFailed = false
+                    scope.launch {
+                        val info = withContext(Dispatchers.IO) { runCatching { SpeedtestManager.getDirectIPInfo() }.getOrNull() }
+                        originChecking = false
+                        val code = normalizeCountry(info?.country)
+                        if (info == null || (code == null && info.ipAddress == null)) {
+                            originFailed = true
+                        } else {
+                            originCode = code.orEmpty()
+                            originIp = info.ipAddress.orEmpty()
+                        }
+                    }
+                }) { Text(stringResource(R.string.hamin_origin_check_confirm), color = HaminColors.Teal) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showOriginConsent = false }) { Text(stringResource(R.string.action_cancel), color = HaminColors.TextSecondary) }
+            }
         )
     }
 
-    if (pickerTarget.isNotEmpty()) {
-        AlertDialog(
-            onDismissRequest = { pickerTarget = "" },
-            containerColor = Color(0xFF0B2036),
-            title = {
-                Text(
-                    text = if (pickerTarget == "origin") pick("کشور مبدأ", "Origin country", rtl)
-                    else pick("کشور مقصد", "Destination country", rtl),
-                    color = Color.White
-                )
-            },
-            text = {
-                LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
-                    items(CountryList, key = { it.code }) { country ->
-                        val flag = rememberFlag(country.code)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    if (pickerTarget == "origin") originCode = country.code else destCode = country.code
-                                    pickerTarget = ""
-                                }
-                                .padding(vertical = 10.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (flag != null) {
-                                Image(
-                                    bitmap = flag,
-                                    contentDescription = null,
-                                    modifier = Modifier
-                                        .size(32.dp, 18.dp)
-                                        .clip(RoundedCornerShape(2.dp)),
-                                    contentScale = ContentScale.Crop
-                                )
-                            } else {
-                                Spacer(Modifier.width(32.dp))
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            Text(text = countryName(country.code), color = Color.White, fontSize = 15.sp)
-                        }
-                    }
+    if (showServerPicker) {
+        ModalBottomSheet(
+            onDismissRequest = { showServerPicker = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = HaminColors.SheetBackground,
+        ) {
+            ServerPickerSheet(
+                entries = catalog.entries,
+                testing = catalog.testing,
+                selectedGuid = uiState.selectedGuid,
+                onSelect = { guid ->
+                    if (guid != uiState.selectedGuid) onAction(MainAction.SelectServer(guid))
+                    showServerPicker = false
+                },
+                onOpenServers = {
+                    showServerPicker = false
+                    onOpenServers()
                 }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { pickerTarget = "" }) {
-                    Text(pick("لغو", "Cancel", rtl), color = theme.secondaryText)
-                }
-            }
-        )
+            )
+        }
+    }
+
+    if (countrySheet.isNotEmpty()) {
+        val code = countrySheet
+        ModalBottomSheet(
+            onDismissRequest = { countrySheet = "" },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = HaminColors.SheetBackground,
+        ) {
+            CountrySheet(
+                code = code,
+                entries = catalog.entries.filter { it.countryCode == code },
+                testing = catalog.testing,
+                selectedGuid = uiState.selectedGuid,
+                isRunning = isRunning,
+                onSelect = { guid -> if (guid != uiState.selectedGuid) onAction(MainAction.SelectServer(guid)) },
+                onConnect = { guid ->
+                    if (guid != uiState.selectedGuid) onAction(MainAction.SelectServer(guid))
+                    if (!isRunning) onAction(MainAction.ToggleService)
+                    countrySheet = ""
+                },
+                onTestAll = { guids -> mainViewModel.testServers(guids, onlyTcp = false) },
+            )
+        }
     }
 
     Box(
@@ -409,7 +483,7 @@ fun AuroraHomeScreen(
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .verticalScroll(rememberScrollState())
-                .padding(bottom = 108.dp)
+                .padding(bottom = contentPadding.calculateBottomPadding())
         ) {
             // Header: glass H mark, HAMIN VPN wordmark, settings
             Row(
@@ -424,60 +498,116 @@ fun AuroraHomeScreen(
                     modifier = Modifier.size(40.dp)
                 )
                 Spacer(Modifier.width(10.dp))
-                Text(text = "HAMIN", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.width(8.dp))
-                Text(text = "VPN", color = theme.accent, fontSize = 24.sp, fontWeight = FontWeight.Light, letterSpacing = 2.sp)
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(text = "HAMIN", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.width(8.dp))
+                        Text(text = "VPN", color = theme.accent, fontSize = 24.sp, fontWeight = FontWeight.Light, letterSpacing = 2.sp)
+                    }
+                }
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = { onNavigate(MainDestination.Settings) }) {
+                IconButton(onClick = onOpenSettingsTab) {
                     Icon(
                         painter = painterResource(R.drawable.ic_settings_24dp),
-                        contentDescription = pick("تنظیمات", "Settings", rtl),
+                        contentDescription = stringResource(R.string.hamin_tab_settings),
                         tint = Color.White,
                         modifier = Modifier.size(26.dp)
                     )
                 }
             }
 
-            // Map with route, waving destination flag and light point
+            // Map: countries that have configs, origin (only after a check) and exit (only after the tunnel test).
             AuroraMap(
                 theme = theme,
-                origin = origin,
-                dest = dest,
-                destFlag = destFlag,
+                origin = originCountry,
+                dest = exitCountry,
+                destFlag = exitFlag,
+                markers = countryGroups.mapNotNull { g -> countryByCode[g.code]?.let { it to g } },
                 animTimeMs = animTime,
                 reducedMotion = reducedMotion,
                 routeAlpha = routeAlpha.value,
                 flagAlpha = flagAlpha.value,
+                onTapCountry = { code -> countrySheet = code },
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(AuroraMapData.REF_WIDTH / AuroraMapData.REF_HEIGHT)
-                    .clickable {
-                        if (originCode.isEmpty()) pickerTarget = "origin"
-                        else if (destCode.isEmpty()) pickerTarget = "dest"
-                        else pickerTarget = "dest"
-                    }
             )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = theme.horizontalMargin),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.hamin_map_origin) + ": " + when {
+                            originChecking -> stringResource(R.string.hamin_checking)
+                            originCode.isNotEmpty() -> CountryResolver.displayName(originCode)
+                            else -> unknown
+                        },
+                        color = theme.secondaryText,
+                        fontSize = 12.sp
+                    )
+                    Text(
+                        text = stringResource(R.string.hamin_map_exit) + ": " +
+                            (exitCode?.let { CountryResolver.displayName(it) } ?: unknown),
+                        color = theme.secondaryText,
+                        fontSize = 12.sp
+                    )
+                }
+                if (!isRunning) {
+                    Text(
+                        text = stringResource(R.string.hamin_origin_check_button),
+                        color = theme.accent,
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(enabled = !originChecking) { showOriginConsent = true }
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    )
+                }
+            }
+            if (originFailed) {
                 Text(
-                    text = pick("مبدأ: ", "Origin: ", rtl) + (if (origin != null) countryName(origin.code) else "—"),
-                    color = theme.secondaryText,
-                    fontSize = 12.sp,
-                    modifier = Modifier.clickable { pickerTarget = "origin" }
-                )
-                Text(
-                    text = pick("مقصد: ", "Destination: ", rtl) + (if (dest != null) countryName(dest.code) else "—"),
-                    color = theme.secondaryText,
-                    fontSize = 12.sp,
-                    modifier = Modifier.clickable { pickerTarget = "dest" }
+                    text = stringResource(R.string.hamin_origin_check_failed),
+                    color = HaminColors.Danger,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(horizontal = theme.horizontalMargin)
                 )
             }
+            Text(
+                text = stringResource(R.string.hamin_map_disclaimer),
+                color = theme.secondaryText.copy(alpha = 0.6f),
+                fontSize = 10.sp,
+                modifier = Modifier.padding(horizontal = theme.horizontalMargin, vertical = 2.dp)
+            )
+            if (countryGroups.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = theme.horizontalMargin, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    countryGroups.forEach { g ->
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(HaminColors.Glass)
+                                .border(1.dp, HaminColors.GlassBorder, RoundedCornerShape(50))
+                                .clickable { countrySheet = g.code }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FlagBadge(g.code, width = 20.dp, height = 14.dp)
+                            Spacer(Modifier.width(6.dp))
+                            Text("${g.total}", color = Color.White, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
 
             // Connect button with glass H and halo
             Box(
@@ -487,22 +617,22 @@ fun AuroraHomeScreen(
                 contentAlignment = Alignment.Center
             ) {
                 val haloDegrees = if (reducedMotion) 0f else (animTime % theme.motion.haloRotateMs) / theme.motion.haloRotateMs.toFloat() * 360f
+                val connectLabel = stringResource(if (isRunning) R.string.hamin_disconnect else R.string.hamin_connect)
                 Box(
                     modifier = Modifier
                         .size(buttonDiameter)
                         .clip(CircleShape)
                         .clickable {
                             if (connectionState != AuroraConnectionState.Connecting && !togglePending) {
-                                togglePending = true
+                                togglePending = !isRunning
                                 onAction(MainAction.ToggleService)
                             }
                         }
-                        .semantics { contentDescription = if (isRunning) pick("قطع اتصال", "Disconnect", rtl) else pick("اتصال", "Connect", rtl) }
+                        .semantics { contentDescription = connectLabel }
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val radius = size.minDimension / 2f
                         val center = Offset(size.width / 2f, size.height / 2f)
-                        // glass disc
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(theme.accent.copy(alpha = 0.22f), theme.backgroundMid.copy(alpha = 0.75f), theme.backgroundBottom.copy(alpha = 0.95f)),
@@ -514,14 +644,14 @@ fun AuroraHomeScreen(
                         )
                         drawCircle(color = theme.accent.copy(alpha = 0.30f), radius = radius - 1.5f, center = center, style = Stroke(width = 1.2.dp.toPx()))
                         drawCircle(color = theme.secondaryText.copy(alpha = 0.28f), radius = radius + 9.dp.toPx(), center = center, style = Stroke(width = 1.dp.toPx()))
-                        if (connectionState == AuroraConnectionState.Connecting || connectionState == AuroraConnectionState.Connected) {
+                        if (connectionState != AuroraConnectionState.Disconnected) {
                             drawArc(
                                 brush = Brush.sweepGradient(
                                     colors = listOf(Color.Transparent, theme.accent.copy(alpha = 0.85f), theme.warm.copy(alpha = 0.8f), Color.Transparent),
                                     center = center
                                 ),
                                 startAngle = haloDegrees - 90f,
-                                sweepAngle = 110f,
+                                sweepAngle = if (connectionState == AuroraConnectionState.Connected) 360f else 110f,
                                 useCenter = false,
                                 topLeft = Offset(center.x - radius - 9.dp.toPx(), center.y - radius - 9.dp.toPx()),
                                 size = Size((radius + 9.dp.toPx()) * 2f, (radius + 9.dp.toPx()) * 2f),
@@ -529,11 +659,10 @@ fun AuroraHomeScreen(
                             )
                         }
                     }
-                    val hAlpha = when {
-                        connectionState == AuroraConnectionState.Connected -> 1f
-                        connectionState == AuroraConnectionState.Connecting -> 0.78f
-                        connectionState == AuroraConnectionState.Error -> 0.55f
-                        else -> 0.38f
+                    val hAlpha = when (connectionState) {
+                        AuroraConnectionState.Connected -> 1f
+                        AuroraConnectionState.Connecting -> 0.78f
+                        AuroraConnectionState.Disconnected -> 0.38f
                     }
                     Image(
                         painter = painterResource(R.drawable.h_glass),
@@ -556,7 +685,7 @@ fun AuroraHomeScreen(
             )
             Spacer(Modifier.height(4.dp))
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Text(
                         text = formatElapsed(elapsedSeconds),
                         color = Color.White.copy(alpha = 0.92f),
@@ -568,9 +697,9 @@ fun AuroraHomeScreen(
 
             Spacer(Modifier.height(14.dp))
 
-            // Server card: opens the real server selector
+            // Selected server card: the server the service starts (by GUID), across all subscriptions.
             val cardShape = RoundedCornerShape(theme.cardRadius)
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = theme.horizontalMargin)
@@ -578,59 +707,139 @@ fun AuroraHomeScreen(
                     .background(theme.cardBackground)
                     .border(1.dp, theme.cardBorder, cardShape)
                     .clickable { showServerPicker = true }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_arrow_back_24dp),
-                    contentDescription = null,
-                    tint = theme.secondaryText,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(Modifier.width(10.dp))
-                val cardFlag = rememberFlag(destCode)
-                if (cardFlag != null) {
-                    Image(
-                        bitmap = cardFlag,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(36.dp, 20.dp)
-                            .clip(RoundedCornerShape(3.dp)),
-                        contentScale = ContentScale.Crop
-                    )
-                } else {
-                    Text(text = "—", color = theme.secondaryText, fontSize = 16.sp)
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = selectedRow?.remarks?.takeIf { it.isNotBlank() } ?: "—",
-                        color = Color.White,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (selectedEntry?.countryCode != null) {
+                        FlagBadge(selectedEntry.countryCode, width = 36.dp, height = 22.dp)
+                        Spacer(Modifier.width(12.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = selectedRow?.typeDescription?.takeIf { it.isNotBlank() } ?: "—",
-                            color = theme.secondaryText,
-                            fontSize = 12.sp,
-                            maxLines = 1,
+                            text = when {
+                                selectedEntry != null -> selectedEntry.remarks.ifBlank { selectedEntry.endpoint }
+                                !catalog.loaded -> "…"
+                                catalog.entries.isEmpty() -> stringResource(R.string.hamin_no_servers_yet)
+                                else -> stringResource(R.string.hamin_choose_server)
+                            },
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
+                        )
+                        if (selectedEntry != null && selectedEntry.subscriptionName.isNotBlank()) {
+                            Text(
+                                text = selectedEntry.subscriptionName,
+                                color = theme.secondaryText,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (selectedEntry != null) {
+                        val health = selectedEntry.health(catalog.testing)
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(text = pingText(selectedEntry, health), color = healthColor(health), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+                if (selectedEntry != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            MiniTag(selectedEntry.protocol)
+                            if (selectedEntry.transport.isNotBlank()) MiniTag(selectedEntry.transport, HaminColors.Blue)
+                            if (selectedEntry.security.isNotBlank()) MiniTag(selectedEntry.security, HaminColors.Warning)
+                        }
+                        Text(
+                            text = stringResource(if (isRunning) R.string.hamin_test_connection else R.string.hamin_test_real_one),
+                            color = theme.accent,
+                            fontSize = 12.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    if (isRunning) onAction(MainAction.TestCurrentServer)
+                                    else mainViewModel.testServers(listOf(selectedEntry.guid), onlyTcp = false)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
                 }
-                val delayMillis = selectedRow?.testDelayMillis ?: 0L
-                val pingText = if (delayMillis > 0L) "$delayMillis ms" else "—"
-                androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Text(
-                        text = pingText,
-                        color = theme.accent,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+            }
+
+            // Exit details: real values from the tunnel test; nothing is shown before it answers.
+            if (isRunning) {
+                Spacer(Modifier.height(12.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = theme.horizontalMargin)
+                        .clip(cardShape)
+                        .background(theme.cardBackground)
+                        .border(1.dp, theme.cardBorder, cardShape)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    val test = exitTest
+                    when {
+                        test == null -> Text(
+                            text = if (uiState.isTesting) stringResource(R.string.hamin_checking) else stringResource(R.string.hamin_exit_not_tested),
+                            color = theme.secondaryText,
+                            fontSize = 13.sp
+                        )
+                        test.delayMillis < 0 -> Text(
+                            text = stringResource(R.string.hamin_exit_test_failed, test.errorMessage.ifBlank { "—" }),
+                            color = HaminColors.Danger,
+                            fontSize = 13.sp
+                        )
+                        else -> {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (exitFlag != null || exitCode != null) {
+                                    FlagBadge(exitCode, width = 26.dp, height = 17.dp)
+                                    Spacer(Modifier.width(8.dp))
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.hamin_exit_country) + ": " +
+                                            (exitCode?.let { CountryResolver.displayName(it) } ?: unknown),
+                                        color = Color.White,
+                                        fontSize = 13.sp
+                                    )
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                        Text(
+                                            text = "IP: " + (exitIp ?: unknown),
+                                            color = theme.secondaryText,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                }
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Text(
+                                        text = stringResource(R.string.hamin_ping_ms, test.delayMillis),
+                                        color = HaminColors.Success,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            }
+                            val declared = selectedEntry?.countryCode
+                            if (declared != null && exitCode != null && declared != exitCode) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = stringResource(
+                                        R.string.hamin_exit_mismatch,
+                                        CountryResolver.displayName(declared),
+                                        CountryResolver.displayName(exitCode)
+                                    ),
+                                    color = HaminColors.Warning,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -648,32 +857,14 @@ fun AuroraHomeScreen(
             ) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "↑ " + pick("آپلود", "Upload", rtl),
-                            color = theme.warm,
-                            fontSize = 13.sp
-                        )
+                        Text(text = "↑ " + stringResource(R.string.hamin_upload), color = theme.warm, fontSize = 13.sp)
                         Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = formatSpeed(uploadMbps),
-                            color = Color.White,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Text(text = formatSpeed(uploadMbps), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     }
                     Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = "↓ " + pick("دانلود", "Download", rtl),
-                            color = theme.accent,
-                            fontSize = 13.sp
-                        )
+                        Text(text = "↓ " + stringResource(R.string.hamin_download), color = theme.accent, fontSize = 13.sp)
                         Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = formatSpeed(downloadMbps),
-                            color = Color.White,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Text(text = formatSpeed(downloadMbps), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 if (downloadHistory.size >= 2 || uploadHistory.size >= 2) {
@@ -700,86 +891,148 @@ fun AuroraHomeScreen(
                 }
             }
         }
+    }
+}
 
-        // Pill bottom navigation, clear of the gesture area
+@Composable
+private fun ServerPickerSheet(
+    entries: List<ConfigEntry>,
+    testing: Set<String>,
+    selectedGuid: String?,
+    onSelect: (String) -> Unit,
+    onOpenServers: () -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    val shown = remember(entries, query) {
+        val q = query.trim().lowercase(Locale.ROOT)
+        val base = if (q.isEmpty()) entries else entries.filter {
+            it.remarks.lowercase(Locale.ROOT).contains(q) || it.subscriptionName.lowercase(Locale.ROOT).contains(q)
+        }
+        base.sortedByDescending { it.favorite }
+    }
+    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         Row(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = theme.horizontalMargin, vertical = 10.dp)
-                .clip(RoundedCornerShape(30.dp))
-                .background(Color(0xE60E2238))
-                .border(1.dp, theme.cardBorder, RoundedCornerShape(30.dp))
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AuroraNavItem(
-                iconRes = R.drawable.ic_aurora_home,
-                label = pick("خانه", "Home", rtl),
-                selected = true,
-                theme = theme,
-                modifier = Modifier.weight(1f),
-                onClick = {}
-            )
-            AuroraNavItem(
-                iconRes = R.drawable.ic_subscriptions_24dp,
-                label = pick("کانفیگ‌ها", "Configs", rtl),
-                selected = false,
-                theme = theme,
-                modifier = Modifier.weight(1f),
-                onClick = { onNavigate(MainDestination.Subscriptions) }
-            )
-            AuroraNavItem(
-                iconRes = R.drawable.ic_routing_24dp,
-                label = pick("روش‌ها", "Methods", rtl),
-                selected = false,
-                theme = theme,
-                modifier = Modifier.weight(1f),
-                onClick = { onNavigate(MainDestination.Routing) }
-            )
-            AuroraNavItem(
-                iconRes = R.drawable.ic_settings_24dp,
-                label = pick("تنظیمات", "Settings", rtl),
-                selected = false,
-                theme = theme,
-                modifier = Modifier.weight(1f),
-                onClick = { onNavigate(MainDestination.Settings) }
-            )
+            Text(stringResource(R.string.hamin_choose_server), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = onOpenServers) { Text(stringResource(R.string.hamin_open_servers), color = HaminColors.Teal) }
+        }
+        SearchField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp))
+        LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
+            items(shown, key = { it.guid }) { entry ->
+                SheetServerRow(entry, entry.health(testing), entry.guid == selectedGuid, onClick = { onSelect(entry.guid) })
+            }
         }
     }
 }
 
 @Composable
-private fun AuroraNavItem(
-    iconRes: Int,
-    label: String,
+private fun SheetServerRow(
+    entry: ConfigEntry,
+    health: ConfigHealth,
     selected: Boolean,
-    theme: AuroraTheme,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    trailing: @Composable () -> Unit = {},
 ) {
-    val shape = RoundedCornerShape(22.dp)
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .background(if (selected) theme.accent.copy(alpha = 0.16f) else Color.Transparent)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (selected) HaminColors.Teal.copy(alpha = 0.12f) else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            painter = painterResource(iconRes),
-            contentDescription = label,
-            tint = if (selected) theme.accent else Color.White.copy(alpha = 0.65f),
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(Modifier.height(3.dp))
+        if (entry.countryCode != null) {
+            FlagBadge(entry.countryCode, width = 24.dp, height = 16.dp)
+            Spacer(Modifier.width(10.dp))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(entry.remarks.ifBlank { entry.endpoint }, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOf(entry.protocol, entry.subscriptionName).filter { it.isNotBlank() }.joinToString(" · "),
+                color = HaminColors.TextSecondary,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Text(pingText(entry, health), color = healthColor(health), fontSize = 12.sp)
+        }
+        trailing()
+    }
+}
+
+@Composable
+private fun CountrySheet(
+    code: String,
+    entries: List<ConfigEntry>,
+    testing: Set<String>,
+    selectedGuid: String?,
+    isRunning: Boolean,
+    onSelect: (String) -> Unit,
+    onConnect: (String) -> Unit,
+    onTestAll: (List<String>) -> Unit,
+) {
+    // "Best" only from real results: the lowest measured delay among Available configs; none when untested.
+    val best = entries.filter { it.health(testing) == ConfigHealth.Available }.minByOrNull { it.delayMillis }
+    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FlagBadge(code, width = 32.dp, height = 21.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(CountryResolver.displayName(code), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.hamin_country_count, entries.size), color = HaminColors.TextSecondary, fontSize = 12.sp)
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            HaminActionButton(
+                iconRes = R.drawable.ic_stopwatch_24dp,
+                label = stringResource(R.string.hamin_test_country),
+                enabled = entries.isNotEmpty(),
+                modifier = Modifier.weight(1f),
+                onClick = { onTestAll(entries.map { it.guid }) }
+            )
+            HaminActionButton(
+                iconRes = R.drawable.ic_play_24dp,
+                label = stringResource(R.string.hamin_best_in_country),
+                enabled = best != null,
+                modifier = Modifier.weight(1f),
+                onClick = { best?.let { onConnect(it.guid) } }
+            )
+        }
         Text(
-            text = label,
-            color = if (selected) theme.accent else Color.White.copy(alpha = 0.65f),
-            fontSize = 11.sp
+            text = stringResource(R.string.hamin_country_declared_note),
+            color = HaminColors.TextSecondary.copy(alpha = 0.7f),
+            fontSize = 10.sp,
+            modifier = Modifier.padding(horizontal = 20.dp)
         )
+        LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp)) {
+            items(entries, key = { it.guid }) { entry ->
+                SheetServerRow(
+                    entry = entry,
+                    health = entry.health(testing),
+                    selected = entry.guid == selectedGuid,
+                    onClick = { onSelect(entry.guid) },
+                    trailing = {
+                        if (!(isRunning && entry.guid == selectedGuid)) {
+                            IconButton(onClick = { onConnect(entry.guid) }, modifier = Modifier.size(36.dp)) {
+                                Icon(painterResource(R.drawable.ic_play_24dp), stringResource(R.string.hamin_action_connect), tint = HaminColors.Teal, modifier = Modifier.size(20.dp))
+                            }
+                        } else {
+                            MiniTag(stringResource(R.string.hamin_marker_connected), HaminColors.Success, modifier = Modifier.padding(start = 6.dp))
+                        }
+                    }
+                )
+            }
+        }
     }
 }
 
@@ -789,26 +1042,53 @@ private fun AuroraMap(
     origin: AuroraCountry?,
     dest: AuroraCountry?,
     destFlag: ImageBitmap?,
+    markers: List<Pair<AuroraCountry, CountryGroup>>,
     animTimeMs: Long,
     reducedMotion: Boolean,
     routeAlpha: Float,
     flagAlpha: Float,
+    onTapCountry: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val mapBitmap = rememberMapBitmap(theme)
-    Canvas(modifier = modifier) {
+    Canvas(
+        modifier = modifier.pointerInput(markers) {
+            detectTapGestures { tap ->
+                val scale = size.width / AuroraMapData.REF_WIDTH
+                // Nearest country that has configs, within ~18 reference px; a tap elsewhere selects nothing.
+                val hit = markers.minByOrNull { (c, _) ->
+                    val p = refPoint(c)
+                    hypot(p.x * scale - tap.x, p.y * scale - tap.y)
+                }
+                if (hit != null) {
+                    val p = refPoint(hit.first)
+                    if (hypot(p.x * scale - tap.x, p.y * scale - tap.y) <= 18f * scale) onTapCountry(hit.first.code)
+                }
+            }
+        }
+    ) {
         val scale = size.width / AuroraMapData.REF_WIDTH
         drawImage(
             image = mapBitmap,
             dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
         )
-        fun point(country: AuroraCountry): Offset = Offset(
-            (190f + 1.18f * country.longitude) * scale,
-            (135f - 1.18f * country.latitude) * scale
-        )
+        fun point(country: AuroraCountry): Offset = refPoint(country) * scale
+
+        // Countries that have configs: size by count, color by real health.
+        markers.forEach { (country, group) ->
+            val p = point(country)
+            val color = when {
+                group.available > 0 -> healthColor(ConfigHealth.Available)
+                group.failed == group.total -> healthColor(ConfigHealth.Failed)
+                else -> theme.accentSoft
+            }
+            val r = (2.6f + min(group.total, 40) * 0.12f) * scale
+            drawCircle(color = color.copy(alpha = 0.22f), radius = r * 2.2f, center = p)
+            drawCircle(color = color.copy(alpha = 0.9f), radius = r, center = p)
+        }
 
         var lightT = 0f
-        if (origin != null && dest != null) {
+        if (origin != null && dest != null && origin.code != dest.code) {
             val p0 = point(origin)
             val p1 = point(dest)
             val midX = (p0.x + p1.x) / 2f
@@ -831,6 +1111,8 @@ private fun AuroraMap(
             val ly = inv * inv * p0.y + 2f * inv * lightT * midY + lightT * lightT * p1.y
             drawCircle(color = theme.accentSoft.copy(alpha = 0.25f * alpha), radius = 9f * scale, center = Offset(lx, ly))
             drawCircle(color = Color.White.copy(alpha = alpha), radius = 3.2f * scale, center = Offset(lx, ly))
+        } else if (origin != null) {
+            drawCircle(color = theme.accent.copy(alpha = 0.9f), radius = 4.5f * scale, center = point(origin))
         }
 
         if (dest != null && destFlag != null) {
