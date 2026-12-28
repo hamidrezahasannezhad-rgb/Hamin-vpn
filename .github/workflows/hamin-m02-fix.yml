@@ -1,0 +1,23 @@
+name: HAMIN M02 fix (one-time)
+on:
+  push:
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { fetch-depth: 1 }
+      - name: Fix TV drawer launcher reference
+        run: |
+          set -euo pipefail
+          f=V2rayNG/app/src/main/java/com/v2ray/ang/ui/tv/main/TvMainDrawer.kt
+          sed -i 's/R\.mipmap\.ic_launcher_foreground/R.drawable.ic_launcher_foreground/g' "$f"
+          grep -n 'ic_launcher_foreground' "$f"
+          git config user.name hamin-rebrand
+          git config user.email hamin-rebrand@users.noreply.github.com
+          git rm -q .github/workflows/hamin-m02-fix.yml
+          git add "$f"
+          git commit -m "Fix TV drawer launcher foreground reference (drawable)"
+          git push origin HEAD:hamin/rebrand
