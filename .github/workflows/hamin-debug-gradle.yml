@@ -27,29 +27,19 @@ jobs:
           set -euo pipefail
           mkdir -p V2rayNG/app/libs
           cp aar-in/libv2ray.aar V2rayNG/app/libs/libv2ray.aar
-          ls -l V2rayNG/app/libs/libv2ray.aar
       - name: Install JDK 21
         run: bash ci/install-jdk.sh
-      - name: Run gradle steps and capture failure
+      - name: Run gradle unit tests and capture failure
         run: |
-          set -uo pipefail
+          set +e
           echo "sdk.dir=${ANDROID_HOME}" > V2rayNG/local.properties
           chmod 755 V2rayNG/gradlew
-          source ci/pins.env
-          rm -f /tmp/step.log
-          overall=0
-          while IFS= read -r task; do
-            echo "===== TASK: $task =====" >> /tmp/step.log
-            (cd V2rayNG && ./gradlew --no-daemon --dependency-verification strict $task $( [ "$task" = assembleRelease ] && echo "-PNDK_VERSION=$NDK_APP" )) >> /tmp/step.log 2>&1
-            rc=$?
-            echo "===== EXIT $rc: $task =====" >> /tmp/step.log
-            if [ $rc -ne 0 ] && [ $overall -eq 0 ]; then overall=$rc; fi
-          done <<'TASKS'
-          :app:testPlaystoreDebugUnitTest :app:testFdroidDebugUnitTest
-          licenseFdroidReleaseReport
-          assembleRelease
-          TASKS
-          if [ $overall -ne 0 ]; then
+          cd V2rayNG
+          ./gradlew --no-daemon --dependency-verification strict :app:testPlaystoreDebugUnitTest :app:testFdroidDebugUnitTest > /tmp/step.log 2>&1
+          rc=$?
+          echo "GRADLE_EXIT=$rc" >> /tmp/step.log
+          cd ..
+          if [ $rc -ne 0 ]; then
             mkdir -p debug
             {
               echo '```'
