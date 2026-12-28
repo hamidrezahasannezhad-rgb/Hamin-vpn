@@ -13,11 +13,11 @@ jobs:
         run: |
           set -euo pipefail
           f=.github/workflows/hamin-build.yml
-          sed -i 's/^  group: hamin-build$/  group: hamin-build-\${{ github.ref_name }}/' "$f"
+          sed -i 's|^  group: hamin-build$|  group: hamin-build-m03|' "$f"
           grep -n 'group: hamin-build' "$f"
           git config user.name hamin-rebrand
           git config user.email hamin-rebrand@users.noreply.github.com
           git rm -q .github/workflows/hamin-aurora-ci.yml
           git add "$f"
-          git commit -m "CI: per-branch concurrency group so MISSION-03 builds in parallel"
+          git commit -m "CI: separate concurrency group so MISSION-03 builds in parallel"
           git push origin HEAD:hamin/aurora
