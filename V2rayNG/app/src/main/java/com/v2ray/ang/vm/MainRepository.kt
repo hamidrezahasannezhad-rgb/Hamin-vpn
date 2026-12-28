@@ -231,4 +231,10 @@ class MainRepository(
     override fun initAssets() {
         SettingsManager.initAssets(app, app.assets)
     }
+
+    override fun getFavoriteGuids(): Set<String> =
+        MmkvManager.decodeSettingsStringSet(AppConfig.PREF_HAMIN_FAVORITE_GUIDS)?.toSet().orEmpty()
+
+    override fun setFavoriteGuids(guids: Set<String>): Boolean =
+        MmkvManager.encodeSettings(AppConfig.PREF_HAMIN_FAVORITE_GUIDS, guids.toMutableSet())
 }

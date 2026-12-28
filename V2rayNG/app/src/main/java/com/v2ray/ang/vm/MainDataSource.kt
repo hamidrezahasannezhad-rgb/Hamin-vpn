@@ -73,4 +73,10 @@ interface MainDataSource : Closeable {
 
     fun syncSubscriptions()
     fun initAssets()
+
+    /** HAMIN: guids the user marked as favorites; empty by default (and in tests). */
+    fun getFavoriteGuids(): Set<String> = emptySet()
+
+    /** HAMIN: stores the favorite guids; false when the storage refused it. */
+    fun setFavoriteGuids(guids: Set<String>): Boolean = false
 }

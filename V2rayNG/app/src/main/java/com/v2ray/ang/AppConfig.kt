@@ -113,6 +113,9 @@ object AppConfig {
     const val PREF_AUTO_SORT_AFTER_TEST = "pref_auto_sort_after_test"
     const val PREF_REAL_PING_CONCURRENCY = "pref_real_ping_concurrency"
 
+    /** HAMIN: favorite config guids (string set in the settings storage, so backups carry them). */
+    const val PREF_HAMIN_FAVORITE_GUIDS = "pref_hamin_favorite_guids"
+
     /** Cache keys. */
     const val CACHE_SUBSCRIPTION_ID = "cache_subscription_id"
 
@@ -158,7 +161,6 @@ object AppConfig {
     const val GITHUB_URL = "https://github.com"
     const val GITHUB_RAW_URL = "https://raw.githubusercontent.com"
     const val GITHUB_DOWNLOAD_URL = "$GITHUB_URL/%s/releases/latest/download"
-    const val ANDROID_PACKAGE_NAME_LIST_URL = "$GITHUB_RAW_URL/2dust/androidpackagenamelist/master/proxy.txt"
     /** HAMIN: source code and issue tracker of the private HAMIN-VPN repository. */
     const val APP_URL = "$GITHUB_URL/hamidrezahasannezhad-rgb/Hamin-vpn"
     const val APP_ISSUES_URL = "$APP_URL/issues"

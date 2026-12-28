@@ -571,6 +571,7 @@ object MmkvManager {
         withTestResultLock {
             val aff = decodeServerAffiliationInfo(guid) ?: ServerAffiliationInfo()
             aff.testDelayMillis = testResult
+            aff.testTimeMillis = System.currentTimeMillis()
             if (!serverAffStorage.encode(guid, JsonUtil.toJson(aff))) {
                 LogUtil.e(TAG, "MmkvManager: the storage refused the test result of profile $guid")
             }
@@ -588,6 +589,7 @@ object MmkvManager {
             keys?.forEach { key ->
                 decodeServerAffiliationInfo(key)?.let { aff ->
                     aff.testDelayMillis = 0
+                    aff.testTimeMillis = 0
                     if (!serverAffStorage.encode(key, JsonUtil.toJson(aff))) {
                         LogUtil.e(TAG, "MmkvManager: the storage refused the cleared test result of profile $key")
                     }
