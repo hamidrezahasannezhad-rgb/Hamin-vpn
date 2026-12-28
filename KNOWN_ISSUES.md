@@ -21,3 +21,15 @@
 11. Commit split: Phase 1 items were committed per feature after the fact; intermediate commits 3e0f63e6…f6d273bd do
     not compile individually (they depend on each other). Build from bdfc48e8 or later.
 12. Upstream warnings (unused values, deprecated APIs) remain in the compile log; no errors.
+13. **Mux is per profile now, default off** (P87 port). Global Mux settings are gone from Settings; any global Mux the
+    user had enabled is ignored after the update, so Mux is off on every profile until switched on in that profile's
+    editor (VMess / VLESS; VLESS+Vision gets XUDP mux only). The Mux fields live in the inherited server editors, not in
+    the HAMIN screens. Needs device test.
+14. **Decoy222 default behaviour changed** in the patched Xray (v26.12.27): Chrome 120 decoy, ClientHello split into TLS
+    records with `cut4` as default, new wait/close timings, TTL/md5/ipopt probing changes. Success rates on Iranian
+    networks may differ from 2.4.7; md5/ipopt behaviour on Android kernels unverified.
+15. **Strict JSON config loading**: the core now refuses JSON/YAML configs with trailing data after the top-level object.
+    App-generated configs are clean; a user "custom config" that loaded before may now fail — fix by removing the
+    trailing text.
+16. **P87 core not built yet**: the sandbox AAR is the old Xray (P85); compile/unit tests ran against it. The new AAR
+    (AndroidLibXrayLite c4f9fe83 / xray-core a961f9a47fe6) is built only by CI.

@@ -36,6 +36,24 @@ Features (commits 3e0f63e6 … bdfc48e8, 4340e390, 63b0492f)
   by default.
 - 🟡 String generator moved into the repo: `tools/strings/`.
 
+Upstream PattNG 2.4.9-P86/P87 port (branch `hamin/pattng-p87-port`, merged into `hamin/aurora-phase1`; details in PORT_P87.md)
+- 🟡 Xray core: AndroidLibXrayLite c4f9fe83, `patterniha/xray-core` a961f9a47fe6 (v26.12.27); `ci/pins.env` updated
+  (PIN_ANDROIDLIBXRAYLITE, XRAY_MODULE_EXPECTED, XRAY_GOSUM_H1). Go 1.27.4 unchanged. AAR not built yet (CI).
+- 🟡 **Mux is now per profile** (VMess/VLESS editors; Xray `multiplex` settings). The old global Mux settings were
+  removed from Settings; old global values are ignored, so Mux is **off for every profile** until enabled per profile.
+  Share links can carry Mux.
+- 🟡 **Decoy222 default behaviour changed** in the core (Chrome 120 decoy ClientHello, ClientHello cut into TLS records,
+  `cut4` default, new waits/close rules).
+- 🟡 **Strict JSON**: a custom JSON config with trailing data after the object is now refused by the core.
+- 🟡 `block` outbound = `freedom` + firewall block (delay 0) instead of blackhole.
+- 🟡 Tolerant Base64 decoding for subscriptions/share links (`Base64Util`, URL-safe, missing padding, stray chars);
+  HAMIN import sheet preview uses it too.
+- 🟡 v2rayN policy-group import keeps its load-balancing strategy; inactive XHTTP extras not saved; stale certificate
+  lookups discarded (also Hysteria2); Geo asset 404 → retry from the previous GitHub release; TV D-pad outbound editor.
+- 🟡 Dependencies: core-ktx 1.20.0, activity 1.13.1, zxing 3.6.0, coil 3.7.0 (+45 verification-metadata components).
+- 🟡 About "Base" now reads `PattNG 2.4.9-P87 (v2rayNG lineage)`.
+- Not taken from upstream: versionName/versionCode (HAMIN stays 2.5.0 / 4000768), CLAUDE.md/GEMINI.md removal.
+
 Not in this release: see ROADMAP.md / KNOWN_ISSUES.md.
 
 ## 2.4.7 (versionCode 4000767) — Aurora baseline, `7b3b758a`, CI run 52288546936

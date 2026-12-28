@@ -27,6 +27,7 @@ import com.v2ray.ang.fmt.V2rayNFmt
 import com.v2ray.ang.fmt.VlessFmt
 import com.v2ray.ang.fmt.VmessFmt
 import com.v2ray.ang.fmt.WireguardFmt
+import com.v2ray.ang.util.Base64Util
 import com.v2ray.ang.util.HttpUtil
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.LogUtil
@@ -199,7 +200,7 @@ object AngConfigManager {
      */
     fun previewBatchConfig(text: String?, existingIdentities: Set<ProfileItem>): ImportPreview {
         if (text.isNullOrBlank()) return ImportPreview()
-        val decoded = Utils.decode(text)
+        val decoded = Base64Util.decode(text)
         val candidates = listOf(decoded, text).filter { it.isNotBlank() }
         var best = ImportPreview()
         candidates.forEach { candidate ->
@@ -241,7 +242,7 @@ object AngConfigManager {
      * null when the text is not a plain list of links (then it is imported as is).
      */
     fun withoutDuplicateLinks(text: String, existingIdentities: Set<ProfileItem>): String? {
-        val decoded = Utils.decode(text).takeIf { it.isNotBlank() && it.lines().any { l -> parseConfig(l.trim(), "", null) != null } } ?: text
+        val decoded = Base64Util.decode(text).takeIf { it.isNotBlank() && it.lines().any { l -> parseConfig(l.trim(), "", null) != null } } ?: text
         val seen = HashSet<ProfileItem>()
         val kept = ArrayList<String>()
         decoded.lines().map { it.trim() }.filter { it.isNotEmpty() }.forEach { line ->
@@ -268,7 +269,7 @@ object AngConfigManager {
      */
     fun importBatchConfig(server: String?, subid: String, append: Boolean): Pair<Int, Int> {
         return try {
-            var count = parseBatchConfig(Utils.decode(server), subid, append)
+            var count = parseBatchConfig(Base64Util.decode(server), subid, append)
             if (count <= 0) {
                 count = parseBatchConfig(server, subid, append)
             }
@@ -278,7 +279,7 @@ object AngConfigManager {
 
             var countSub = parseBatchSubscription(server)
             if (countSub <= 0) {
-                countSub = parseBatchSubscription(Utils.decode(server))
+                countSub = parseBatchSubscription(Base64Util.decode(server))
             }
             if (countSub > 0) {
                 updateConfigViaSubAll()
@@ -720,7 +721,7 @@ object AngConfigManager {
      * @return The number of configurations parsed.
      */
     private fun parseConfigViaSub(server: String?, subid: String, append: Boolean): Int {
-        var count = parseBatchConfig(Utils.decode(server), subid, append)
+        var count = parseBatchConfig(Base64Util.decode(server), subid, append)
         if (count <= 0) {
             count = parseBatchConfig(server, subid, append)
         }

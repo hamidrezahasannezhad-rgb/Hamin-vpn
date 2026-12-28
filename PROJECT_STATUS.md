@@ -23,6 +23,7 @@ Legend: ✅ done and tested · 🟡 implemented, needs real-device test · 🔵 
 | About / Privacy | 🟡 | "Check for updates" not offered (KNOWN_ISSUES #5) |
 | Rebrand sweep + Aurora theme (light/dark/AMOLED) | 🟡 | layouts of inherited screens unchanged |
 | CI release signing with permanent key | 🟡 | workflow changed (e56be586); secrets not yet added; not run |
+| PattNG P86/P87 port merged | 🟡 | compile + unit tests in sandbox (old AAR); new core AAR, device test pending — PORT_P87.md |
 | Installable Phase 1 APK | 🔴 | needs a `hamin-build` run (owner adds secrets first); local APK cannot include native cores |
 | Device tests (A73) | 🔴 | Pending Device Test |
 | Phase 2 / 3 | 🔴 | ROADMAP.md |
@@ -35,17 +36,18 @@ Legend: ✅ done and tested · 🟡 implemented, needs real-device test · 🔵 
 - Installed 2.4.7 build uses a lost throw-away key → one uninstall before the first release-signed install; after that,
   in-place updates (upgrade test = Pending Device Test, procedure in BUILD_INSTRUCTIONS.md §4).
 
-## Engines (from pins / submodules; versions read from the 2.4.7 APK built from the same pins)
+## Engines (from pins / submodules; Aether/hev/Psiphon/lyrebird versions read from the 2.4.7 APK, unchanged pins)
 | Engine | Version |
 |---|---|
-| Xray (patched) | `patterniha/xray-core v0.0.0-20261222204406-9af0f0cd3a00` (replaces xtls v1.260327.1-…676eaf66f8f0), Go 1.27.4, AndroidLibXrayLite @ a1798deb |
+| Xray (patched) | `patterniha/xray-core v0.0.0-20261226214725-a961f9a47fe6` (v26.12.27, P87), Go 1.27.4, AndroidLibXrayLite @ c4f9fe83 — not yet built in CI |
 | Aether | 2.5.4, submodule @ 84b2eb3c |
 | Psiphon tunnel-core | 83aa73b9b982 (2026-08-28), Go 1.26.11 |
 | lyrebird (Tor PT) | fc105a03c0e0 (2026-03-12) |
 | hev-socks5-tunnel | 2.5, submodule @ 74a76b9e |
-| Upstream base | PattNG 2.4.7-P85 (`PATTNG_COMMIT` 68caae91) |
+| Upstream base | PattNG 2.4.9-P87 functional level (diff port); `PATTNG_COMMIT` stays 68caae91 (P85) |
 
-Pins are unchanged in Phase 1. P86/P87 port is handled by another agent on a separate branch.
+Pins were changed only by the P86/P87 port (AndroidLibXrayLite / Xray); see PORT_P87.md. Behaviour changes: Mux per profile
+(default off), Decoy222 defaults, strict JSON configs (KNOWN_ISSUES #13–16).
 
 ## Next step
 Owner adds the four secrets → dispatch `hamin-build.yml` (`gradle_mode=strict`, `signing=release`) on

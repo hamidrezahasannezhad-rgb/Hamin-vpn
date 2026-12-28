@@ -11,7 +11,7 @@ package com.v2ray.ang.ui.mobile.hamin
  */
 object HaminBuildInfo {
     /** PattNG / v2rayNG base this HAMIN build is derived from. */
-    const val UPSTREAM_BASE = "PattNG 2.4.7-P85 (v2rayNG lineage)"
+    const val UPSTREAM_BASE = "PattNG 2.4.9-P87 (v2rayNG lineage)"
     const val AETHER_VERSION = "2.5.4"
     const val HEV_VERSION = "2.5"
     const val PSIPHON_VERSION = "tunnel-core 2026-08-28 (83aa73b9b982)"

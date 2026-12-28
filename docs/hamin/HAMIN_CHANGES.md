@@ -58,3 +58,9 @@ App source and UI changed only by items 5, 7, 8, 11, 12, 13 and 14 (removal of d
 - Bottom pill navigation: Home, Configs (`MainDestination.Subscriptions`), Methods (`MainDestination.Routing`), Settings (`MainDestination.Settings`); clear of the gesture area. Server card opens the existing `ServerSelectListDialog`. RTL Persian / LTR English, timer, protocol and ping in LTR.
 - Restricted data: 45 offline country flags in `assets/flags` (flagcdn.com) and the owner-provided glass H image as `drawable-nodpi/h_glass.png`. No sample UK/Germany data carried into the app.
 - `main` untouched; CI ephemeral test signing only.
+
+## PORT-P87 (2026-12-28): PattNG 2.4.9-P86/P87 core and app fixes (branch hamin/pattng-p87-port)
+
+- AndroidLibXrayLite a1798debab5fd3764025357604fa988022dedf41 -> c4f9fe839be9878c144b788b813e4a7ab1b7db07 (the PattNG 2.4.9-P87 submodule pointer).
+- Patched Xray module github.com/patterniha/xray-core v0.0.0-20261222204406-9af0f0cd3a00 -> v0.0.0-20261226214725-a961f9a47fe6 (Patterniha/Xray-core v26.12.27); go.sum h1 Z1HOkNqg... checked against proxy.golang.org zip and sum.golang.org.
+- Upstream app changes P85 -> P87 ported by diff (no merge), PATTNG_COMMIT unchanged. Details, skipped items and risks: PORT_P87.md.

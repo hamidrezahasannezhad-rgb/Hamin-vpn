@@ -12,6 +12,9 @@ Audit of the starting point: `/workspace/repos/aurora-audit/AUDIT.md` (outside t
   Final sandbox check at the head: 4 Kotlin compile variants ✅, `testPlaystoreDebugUnitTest` + `testFdroidDebugUnitTest`
   ✅ 1092/1092 each (Gradle reported them up-to-date in the final run: app/test sources unchanged since the full run).
 - Local `assemblePlaystoreDebug` (arm64) ✅ but that APK lacks the native cores — not for the owner.
+- **P86/P87 port merged** (merge commit on top of `f8a2342c` with `hamin/pattng-p87-port` @ `83a7da32`; see PORT_P87.md
+  §8 "Merge into hamin/aurora-phase1"). Sandbox at the merge: 4 Kotlin compile variants and both CI unit-test tasks —
+  results in PORT_P87.md §8. Native AAR for the new core (AndroidLibXrayLite c4f9fe83) not built: CI only.
 - Last successful build: CI run **52288546936** (2026-12-28, `hamin/aurora` @ 7b3b758a, 2.4.7/4000767, throw-away TEST key).
   No CI run has been made for Phase 1.
 
@@ -25,9 +28,10 @@ Audit of the starting point: `/workspace/repos/aurora-audit/AUDIT.md` (outside t
 - Owner must uninstall the 2.4.7 build once (lost key).
 
 ## Engines
-Xray patched (`patterniha/xray-core 9af0f0cd3a00`, AndroidLibXrayLite a1798deb, Go 1.27.4), Aether 2.5.4 (84b2eb3c),
-Psiphon tunnel-core 83aa73b9b982, lyrebird fc105a03c0e0, hev-socks5-tunnel 2.5 (74a76b9e); base PattNG 2.4.7-P85.
-Pins in `ci/pins.env` — **do not change them on this branch** (P86/P87 port is another agent's branch).
+Xray patched (`patterniha/xray-core a961f9a47fe6` = v26.12.27, AndroidLibXrayLite c4f9fe83, Go 1.27.4), Aether 2.5.4
+(84b2eb3c), Psiphon tunnel-core 83aa73b9b982, lyrebird fc105a03c0e0, hev-socks5-tunnel 2.5 (74a76b9e); functional level
+PattNG 2.4.9-P87 (diff port; `PATTNG_COMMIT` stays 68caae91/P85 because check-pins needs an ancestor). Pins in
+`ci/pins.env` came from the P87 port; change them only with a new upstream port.
 
 ## Files changed in Phase 1 (vs 7b3b758a)
 New: `ui/mobile/hamin/{HaminRoot,HaminDesign,ServersScreen,ConfigVisuals,SubscriptionsScreen,ImportSheet,CountryResolver,
@@ -40,6 +44,11 @@ Changed: `MainActivity`, `MainScreen`, `MainContract`, `MainViewModel`, `MainDat
 `util/Utils.kt`, `app/build.gradle.kts`, `.github/workflows/hamin-build.yml`. (All paths under
 `V2rayNG/app/src/main/java/com/v2ray/ang/` or `V2rayNG/app/src/main/res/` unless shown.)
 
+Merged from P87 port: `Base64Util`, per-profile Mux (`ProfileItem.mux*`, server editors, `CoreOutboundBuilder`),
+freedom/firewall `block`, TV outbound editor (`ui/tv/server/TvOutbound*`), Geo retry, `libs.versions.toml`,
+`gradle/verification-metadata.xml`, `ci/pins.env`, AndroidLibXrayLite submodule. Merge fix: HAMIN import preview
+(`AngConfigManager`) now calls `Base64Util.decode` (upstream removed `Utils.decode`); About base string → P87.
+
 ## Architecture decisions
 - No rewrite: the five tabs are Compose inside the existing `MainActivity`; secondary screens stay Activities
   (Settings, Routing, Per-app, Logcat, editors, Backup, About, Privacy) opened through `HaminHost`.
@@ -49,6 +58,7 @@ Changed: `MainActivity`, `MainScreen`, `MainContract`, `MainViewModel`, `MainDat
 - Map: no hard-coded or guessed locations. Origin = explicit user IP check (direct, only with consent); exit = IP info
   through the tunnel; config country only from its name.
 - Backup format unchanged (MMKV zip, PattNG-compatible); restore adds preview, safety copy and undo.
+- Mux: per profile only (upstream P87). HAMIN screens never had Mux controls; global `pref_mux_*` keys are no longer read.
 - Theme: one Aurora Material scheme in `compose/Theme.kt` applies to every inherited screen; dynamic color off by default;
   theme mode "3" = AMOLED.
 - UI strings for HAMIN screens come from `tools/strings/` (en + fa).
