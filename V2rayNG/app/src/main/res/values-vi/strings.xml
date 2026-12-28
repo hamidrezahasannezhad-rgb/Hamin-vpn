@@ -536,6 +536,7 @@
         <item>Theo hệ thống</item>
         <item>Sáng</item>
         <item>Tối</item>
+        <item>AMOLED</item>
     </string-array>
 
     <string name="routing_preset_china_whitelist">Danh sách trắng Trung Quốc</string>
