@@ -13,6 +13,7 @@ import com.v2ray.ang.dto.entities.SubscriptionCache
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.dto.entities.SubscriptionUsageInfo
 import com.v2ray.ang.enums.EConfigType
+import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.extension.isNotNullEmpty
 import com.v2ray.ang.fmt.AetherFmt
 import com.v2ray.ang.fmt.CustomFmt
@@ -179,6 +180,82 @@ object AngConfigManager {
             LogUtil.e(AppConfig.TAG, "Failed to share config for GUID: $guid", e)
             return ""
         }
+    }
+
+    /**
+     * HAMIN: the share link of a profile, or null when it has none (custom configs, policy groups, proxy chains).
+     */
+    fun shareLink(guid: String): String? {
+        val config = MmkvManager.decodeServerConfig(guid) ?: return null
+        if (config.configType.isComplexType()) return null
+        return shareConfig(guid).takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * HAMIN: what an import of [text] would bring, without storing anything: share links that parse, lines that do not,
+     * links already stored in [existingIdentities] or repeated in the text, and subscription URLs. A payload that is not
+     * a list of links (a full JSON config, a WireGuard file, a v2rayN line) is reported as [ImportPreview.otherPayload],
+     * validated only when imported.
+     */
+    fun previewBatchConfig(text: String?, existingIdentities: Set<ProfileItem>): ImportPreview {
+        if (text.isNullOrBlank()) return ImportPreview()
+        val decoded = Utils.decode(text)
+        val candidates = listOf(decoded, text).filter { it.isNotBlank() }
+        var best = ImportPreview()
+        candidates.forEach { candidate ->
+            var valid = 0
+            var invalid = 0
+            var duplicates = 0
+            var subs = 0
+            var other = false
+            val seen = HashSet<ProfileItem>()
+            candidate.lines().map { it.trim() }.filter { it.isNotEmpty() }.forEach { line ->
+                when {
+                    Utils.isValidSubUrl(line) -> subs++
+                    line.startsWith(AppConfig.V2RAYNFMTS, ignoreCase = true) -> other = true
+                    else -> {
+                        val config = parseConfig(line, "", null)
+                        if (config == null) {
+                            invalid++
+                        } else {
+                            TlsSettingsCheck.fixImportedAlpn(config)
+                            val identity = config.duplicateIdentity()
+                            if (identity in existingIdentities || !seen.add(identity)) duplicates++ else valid++
+                        }
+                    }
+                }
+            }
+            val preview = ImportPreview(valid, invalid, duplicates, subs, other)
+            if (preview.valid + preview.duplicates + preview.subscriptions > best.valid + best.duplicates + best.subscriptions) best = preview
+        }
+        if (best.valid + best.duplicates + best.subscriptions == 0) {
+            val looksLikeOther = text.contains("outbounds") || text.contains("\"protocol\"") ||
+                (text.startsWith("[Interface]") && text.contains("[Peer]"))
+            if (looksLikeOther) return best.copy(otherPayload = true, invalid = 0)
+        }
+        return best
+    }
+
+    /**
+     * HAMIN: [text] without the share links [previewBatchConfig] counts as duplicates, for an import that skips them;
+     * null when the text is not a plain list of links (then it is imported as is).
+     */
+    fun withoutDuplicateLinks(text: String, existingIdentities: Set<ProfileItem>): String? {
+        val decoded = Utils.decode(text).takeIf { it.isNotBlank() && it.lines().any { l -> parseConfig(l.trim(), "", null) != null } } ?: text
+        val seen = HashSet<ProfileItem>()
+        val kept = ArrayList<String>()
+        decoded.lines().map { it.trim() }.filter { it.isNotEmpty() }.forEach { line ->
+            if (line.startsWith(AppConfig.V2RAYNFMTS, ignoreCase = true)) return null
+            val config = parseConfig(line, "", null)
+            if (config == null) {
+                kept += line
+            } else {
+                TlsSettingsCheck.fixImportedAlpn(config)
+                val identity = config.duplicateIdentity()
+                if (identity !in existingIdentities && seen.add(identity)) kept += line
+            }
+        }
+        return kept.joinToString("\n")
     }
 
     /**
@@ -694,4 +771,15 @@ object AngConfigManager {
 
         return "$addrPart : ${port ?: ""}"
     }
+}
+
+/** HAMIN: counts of an import before it is stored, see [AngConfigManager.previewBatchConfig]. */
+data class ImportPreview(
+    val valid: Int = 0,
+    val invalid: Int = 0,
+    val duplicates: Int = 0,
+    val subscriptions: Int = 0,
+    val otherPayload: Boolean = false,
+) {
+    val isEmpty: Boolean get() = valid + invalid + duplicates + subscriptions == 0 && !otherPayload
 }
