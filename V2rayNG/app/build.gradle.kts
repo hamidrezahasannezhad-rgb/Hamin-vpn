@@ -1,6 +1,11 @@
 import com.android.build.api.variant.BuildConfigField
 import com.android.build.api.variant.FilterConfiguration
 
+// HAMIN: single place to change the app version. versionCode is the base; non-F-Droid builds publish
+// 4_000_000 + base (see androidComponents below), so 768 -> 4000768.
+val haminVersionCodeBase = 768
+val haminVersionName = "2.4.7"
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -23,8 +28,10 @@ android {
         applicationId = "com.hamin.vpn"
         minSdk = 29
         targetSdk = 37
-        versionCode = 767
-        versionName = providers.gradleProperty("pattngVersion").orNull?.takeIf { it.isNotBlank() } ?: "2.4.7"
+        versionCode = haminVersionCodeBase
+        versionName = providers.gradleProperty("haminVersionName").orNull?.takeIf { it.isNotBlank() }
+            ?: providers.gradleProperty("pattngVersion").orNull?.takeIf { it.isNotBlank() }
+            ?: haminVersionName
 
         val abiFilterList = providers.gradleProperty("ABI_FILTERS").orNull?.split(';')
         splits {

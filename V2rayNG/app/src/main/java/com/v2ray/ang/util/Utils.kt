@@ -454,7 +454,10 @@ object Utils {
      *
      * @return True if the package is Xray, false otherwise.
      */
-    fun isXray(): Boolean = BuildConfig.APPLICATION_ID.startsWith("com.v2ray.ang") || BuildConfig.APPLICATION_ID.startsWith("com.patterniha.pattng")
+    fun isXray(): Boolean = BuildConfig.APPLICATION_ID.startsWith("com.v2ray.ang") ||
+        BuildConfig.APPLICATION_ID.startsWith("com.patterniha.pattng") ||
+        // HAMIN: the rebranded package runs the same Xray core (mixed socks+http inbound on one port).
+        BuildConfig.APPLICATION_ID.startsWith("com.hamin.vpn")
 
     /**
      * Check if an IPv4 address is within an IPv4 CIDR range
