@@ -148,6 +148,13 @@ androidComponents {
             "DISTRIBUTION",
             BuildConfigField("String", "\"$distribution\"", null)
         )
+        // HAMIN: CI passes -PhaminBuildNumber=$GITHUB_RUN_NUMBER; local builds show "local".
+        val haminBuildNumber = providers.gradleProperty("haminBuildNumber").orNull
+            ?.filter { it.isLetterOrDigit() || it == '.' || it == '-' }?.takeIf { it.isNotBlank() } ?: "local"
+        variant.buildConfigFields!!.put(
+            "HAMIN_BUILD_NUMBER",
+            BuildConfigField("String", "\"$haminBuildNumber\"", null)
+        )
         val abiVersionCodes = mapOf(
             "armeabi-v7a" to 2, "arm64-v8a" to 1, "x86" to 4, "x86_64" to 3, "universal" to 0
         )
