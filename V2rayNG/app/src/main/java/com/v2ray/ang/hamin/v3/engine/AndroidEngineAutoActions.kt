@@ -6,6 +6,7 @@ import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.hamin.v3.auto.AutoActions
 import com.v2ray.ang.hamin.v3.auto.AutoCandidate
+import com.v2ray.ang.hamin.v3.health.JitterEstimator
 import com.v2ray.ang.hamin.v3.lab.LabMeasurement
 import com.v2ray.ang.hamin.v3.lab.TrialStatus
 import com.v2ray.ang.hamin.v3.lab.TrialVariable
@@ -125,32 +126,34 @@ class AndroidEngineAutoActions(
         runBlocking {
             waitForRunning(15_000L)
             delay(1_500L)
-            val guid = MmkvManager.getSelectServer()
             val start = System.currentTimeMillis()
+            val startTotals = AndroidVpnEngine.tunnelTotals()
             var success = 0
             var fail = 0
-            var latencySum = 0L
-            var bytes = 0L
+            val latencies = ArrayList<Int>(MEASURE_SAMPLES)
             repeat(MEASURE_SAMPLES) { index ->
-                val latency = if (guid != null) AndroidVpnEngine.measureLatency(appContext, guid) else null
+                // Real delay through the running core, which now carries the candidate setting.
+                val latency = AndroidVpnEngine.measureRunningLatency()
                 if (latency != null && latency >= 0) {
                     success += 1
-                    latencySum += latency
+                    latencies.add(latency)
                 } else {
                     fail += 1
                 }
-                val traffic = AndroidVpnEngine.queryTunnelBytes()
-                bytes += traffic.first + traffic.second
                 if (index < MEASURE_SAMPLES - 1) delay(400L)
             }
+            val endTotals = AndroidVpnEngine.tunnelTotals()
+            val bytes = (endTotals.first - startTotals.first).coerceAtLeast(0L) +
+                (endTotals.second - startTotals.second).coerceAtLeast(0L)
             val elapsed = (System.currentTimeMillis() - start).coerceAtLeast(1L)
             val verified = success > 0 && bytes > 0L
             LabMeasurement(
                 status = if (verified) TrialStatus.VERIFIED else TrialStatus.NOT_DONE,
                 successCount = success,
                 failCount = fail,
-                latencyMillis = if (success > 0) (latencySum / success).toInt() else null,
-                jitterMillis = null,
+                latencyMillis = if (success > 0) latencies.average().toInt() else null,
+                // Null (unknown) with fewer than three delays; LabEngine treats that as neutral.
+                jitterMillis = JitterEstimator.estimate(latencies),
                 throughputKbps = if (bytes > 0L) ((bytes * 8L) / elapsed).toInt().coerceAtLeast(0) else null,
                 outageSeconds = 0,
                 errorCode = if (verified) null else "no_data_or_latency",
@@ -161,6 +164,11 @@ class AndroidEngineAutoActions(
     } catch (e: Exception) {
         LabMeasurement(status = TrialStatus.NOT_DONE, errorCode = "measure_failed")
     }
+
+    /** True when the current profile has Mux on. */
+    fun muxOn(): Boolean = runCatching {
+        MmkvManager.getSelectServer()?.let { MmkvManager.decodeServerConfig(it)?.muxEnabled } ?: false
+    }.getOrDefault(false)
 
     private fun remember(key: String, restore: () -> Unit) {
         synchronized(restoreActions) {

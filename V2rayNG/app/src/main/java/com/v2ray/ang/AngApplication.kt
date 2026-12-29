@@ -6,7 +6,6 @@ import androidx.work.Configuration
 import androidx.work.WorkManager
 import com.v2ray.ang.AppConfig.ANG_PACKAGE
 import com.v2ray.ang.core.AetherCoreManager
-import com.v2ray.ang.hamin.v3.engine.V3EngineRuntime
 import com.v2ray.ang.handler.AppLocaleManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
@@ -52,10 +51,5 @@ class AngApplication : Application() {
 
         // Initialize theme state from MMKV
         ThemeManager.refresh()
-
-        // V3 monitor runs only in the daemon process; it samples the real engine while the VPN service runs.
-        if (getProcessName()?.endsWith(":daemon") == true) {
-            V3EngineRuntime.ensureStarted(this)
-        }
     }
 }

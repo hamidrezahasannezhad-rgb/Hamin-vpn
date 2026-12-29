@@ -39,41 +39,22 @@ object AndroidVpnEngine {
     const val KEY_STABILITY = KEY_PREFIX + "stability_score"
     const val KEY_IPLOCK = KEY_PREFIX + "iplock_message"
     const val KEY_FAILOVER = KEY_PREFIX + "failover_decision"
-    private const val TRAFFIC_SAMPLES = 4
-    private const val TRAFFIC_INTERVAL_MS = 300L
-
-    private data class TrafficWindow(val up: Long, val down: Long, val millis: Long) {
-        fun kbps(): Int? {
-            val bytes = up + down
-            if (bytes <= 0L || millis <= 0L) return null
-            return ((bytes * 8L) / millis).toInt().coerceAtLeast(0)
-        }
-    }
-
     fun isRunning(): Boolean = runCatching {
         CoreServiceManager.isServiceRunning() || CoreServiceManager.isRunning()
     }.getOrDefault(false)
 
-    /** Real tunnel bytes since the previous read. Counters reset on each read, the same source the speed UI uses. */
-    fun queryTunnelBytes(): Pair<Long, Long> {
+    /** Proxied tunnel bytes (up, down) since the process started; never resets other readers' counters. */
+    fun tunnelTotals(): Pair<Long, Long> {
         if (!runCatching { CoreServiceManager.isRunning() }.getOrDefault(false)) return 0L to 0L
-        var up = 0L
-        var down = 0L
-        runCatching {
-            CoreServiceManager.queryAllOutboundTrafficStats().forEach { stat ->
-                if (stat.tag != AppConfig.TAG_DIRECT &&
-                    stat.tag != AppConfig.TAG_BLOCKED &&
-                    stat.tag != AppConfig.TAG_EXIT_NODE
-                ) {
-                    when (stat.direction) {
-                        AppConfig.UPLINK -> up += stat.value
-                        AppConfig.DOWNLINK -> down += stat.value
-                    }
-                }
-            }
-        }
-        return up to down
+        return runCatching { CoreServiceManager.proxiedTrafficTotals() }.getOrDefault(0L to 0L)
     }
+
+    /** Real delay through the running core (the connection test), or null when it fails. */
+    suspend fun measureRunningLatency(): Int? = withTimeoutOrNull(12_000L) {
+        withContext(Dispatchers.IO) {
+            runCatching { CoreServiceManager.measureRunningDelay() }.getOrDefault(-1L)
+        }
+    }?.takeIf { it > 0L }?.toInt()
 
     /** Real delay test through the existing real-ping worker, bounded by a timeout. Returns null on failure. */
     suspend fun measureLatency(context: Context, guid: String): Int? {
@@ -103,7 +84,17 @@ object AndroidVpnEngine {
         }
     }
 
-    suspend fun sample(context: Context): EngineSample = coroutineScope {
+    /**
+     * One real sample. [lastTotals] is the (up, down) total from the previous sample of this session, or null at its
+     * start; the deltas cover [windowMillis]. The exit IP is looked up through the tunnel only when [lookupExit] is
+     * true, so the sampling loop does not hit the IP service every tick.
+     */
+    suspend fun sample(
+        context: Context,
+        lastTotals: Pair<Long, Long>?,
+        windowMillis: Long?,
+        lookupExit: Boolean,
+    ): Pair<EngineSample, Pair<Long, Long>> = coroutineScope {
         val guid = runCatching { MmkvManager.getSelectServer() }.getOrNull()
         val config = guid?.let { runCatching { MmkvManager.decodeServerConfig(it) }.getOrNull() }
         val version = config?.configVersion ?: 1
@@ -116,28 +107,30 @@ object AndroidVpnEngine {
                 profileVersion = version,
                 networkKey = networkKey,
                 hourOfDay = hour,
-            )
+            ) to (lastTotals ?: (0L to 0L))
         }
 
-        val latencyDeferred = guid?.let { g -> async { measureLatency(context, g) } }
+        val latencyDeferred = async { measureRunningLatency() }
         val dnsDeferred = async { checkDns() }
-        val exitDeferred = async {
-            withContext(Dispatchers.IO) {
-                runCatching { SpeedtestManager.getRemoteIPInfo() }.getOrNull()
-            }
+        val exitDeferred = if (lookupExit) {
+            async { withContext(Dispatchers.IO) { runCatching { SpeedtestManager.getRemoteIPInfo() }.getOrNull() } }
+        } else {
+            null
         }
-        val trafficDeferred = async { sampleTrafficWindow() }
-
-        val latency = latencyDeferred?.await()
+        val latency = latencyDeferred.await()
         val dns = dnsDeferred.await()
-        val exitInfo = exitDeferred.await()
-        val window = trafficDeferred.await()
-        var up = window.up
-        var down = window.down
-        // A real tunneled exit-IP response is also proof of data flow, even when another reader (speed
-        // notification) took the shared counter for the same window.
-        if (exitInfo != null && !exitInfo.ipAddress.isNullOrBlank() && up + down == 0L) {
+        val exitInfo = exitDeferred?.await()
+        val totals = tunnelTotals()
+        val up = if (lastTotals == null) null else (totals.first - lastTotals.first).coerceAtLeast(0L)
+        var down = if (lastTotals == null) null else (totals.second - lastTotals.second).coerceAtLeast(0L)
+        // A real tunneled exit-IP response is also proof of data flow.
+        if (exitInfo != null && !exitInfo.ipAddress.isNullOrBlank() && (down == null || down == 0L)) {
             down = 1L
+        }
+        val kbps = if (up != null && down != null && windowMillis != null && windowMillis > 0L && up + down > 0L) {
+            (((up + down) * 8L) / windowMillis).toInt().coerceAtLeast(0)
+        } else {
+            null
         }
         val success = if (latency != null) 1 else 0
         EngineSample(
@@ -155,9 +148,15 @@ object AndroidVpnEngine {
             profileVersion = version,
             networkKey = networkKey,
             hourOfDay = hour,
-            throughputKbps = window.kbps(),
-        )
+            throughputKbps = kbps,
+            windowMillis = windowMillis,
+        ) to totals
     }
+
+    fun serverName(guid: String?): String =
+        guid?.let { runCatching { MmkvManager.decodeServerConfig(it)?.remarks }.getOrNull() }.orEmpty()
+
+    fun networkKeyNow(context: Context): String = networkKey(context)
 
     fun loadObservations(): List<NetworkObservation> = V3ObservationStore.decode(
         runCatching { MmkvManager.decodeSettingsString(KEY_MEMORY) }.getOrNull(),
@@ -237,19 +236,6 @@ object AndroidVpnEngine {
         withContext(Dispatchers.IO) {
             runCatching { InetAddress.getByName("cloudflare.com") }.isSuccess
         }
-    }
-
-    private suspend fun sampleTrafficWindow(): TrafficWindow {
-        val start = System.currentTimeMillis()
-        var up = 0L
-        var down = 0L
-        repeat(TRAFFIC_SAMPLES) {
-            val bytes = queryTunnelBytes()
-            up += bytes.first
-            down += bytes.second
-            delay(TRAFFIC_INTERVAL_MS)
-        }
-        return TrafficWindow(up, down, (System.currentTimeMillis() - start).coerceAtLeast(1L))
     }
 
     private fun networkKey(context: Context): String {

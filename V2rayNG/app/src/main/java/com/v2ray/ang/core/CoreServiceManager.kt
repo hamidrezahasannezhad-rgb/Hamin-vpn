@@ -27,6 +27,7 @@ import com.v2ray.ang.handler.NotificationManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.SpeedtestManager
 import com.v2ray.ang.helper.MessageHelper
+import com.v2ray.ang.hamin.v3.engine.V3EngineRuntime
 import com.v2ray.ang.service.DialerNativeService
 import com.v2ray.ang.service.DialerWebviewService
 import com.v2ray.ang.service.NetworkMonitor
@@ -46,6 +47,7 @@ import libv2ray.CoreCallbackHandler
 import libv2ray.CoreController
 import libv2ray.ProcessFinder
 import java.lang.ref.SoftReference
+import java.util.concurrent.atomic.AtomicLong
 import java.net.InetSocketAddress
 
 object CoreServiceManager {
@@ -381,6 +383,8 @@ object CoreServiceManager {
         }
         NotificationManager.startSpeedNotification()
         LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core started successfully")
+        // HAMIN: the V3 monitor samples only while the core runs.
+        runCatching { V3EngineRuntime.onCoreStarted(service) }
     }
 
     /**
@@ -447,6 +451,8 @@ object CoreServiceManager {
     fun stopCoreLoop(): Boolean {
         connectionTestScope.coroutineContext.cancelChildren()
         val service = getService() ?: return false
+        // HAMIN: before the core stops, so the session's last traffic is still readable.
+        runCatching { V3EngineRuntime.onCoreStopping() }
 
         networkMonitor?.unregister()
         networkMonitor = null
@@ -630,6 +636,29 @@ object CoreServiceManager {
         }
     }
 
+    // HAMIN: running totals of proxied traffic (direct, blocked and exit-node tags left out) for this process. Every
+    // reader of the resetting core counters goes through queryAllOutboundTrafficStats, so the totals see all bytes even
+    // when the speed notification and the V3 monitor read at the same time. They only grow; readers keep their own base.
+    private val proxiedUpTotal = AtomicLong(0L)
+    private val proxiedDownTotal = AtomicLong(0L)
+
+    /** HAMIN: proxied uplink and downlink bytes since the process started, read after folding in the core counters. */
+    fun proxiedTrafficTotals(): Pair<Long, Long> {
+        queryAllOutboundTrafficStats()
+        return proxiedUpTotal.get() to proxiedDownTotal.get()
+    }
+
+    /** HAMIN: real delay through the running core, the same test as the connection test. -1 when not measurable. */
+    fun measureRunningDelay(): Long {
+        if (!isRunning() || isReloading) return -1L
+        return try {
+            val first = coreController.measureDelay(SettingsManager.getDelayTestUrl())
+            if (first >= 0) first else coreController.measureDelay(SettingsManager.getDelayTestUrl(true))
+        } catch (e: Exception) {
+            -1L
+        }
+    }
+
     /**
      * Queries and resets all outbound traffic counters in one core call.
      * Go side format: tag,direction,value;tag,direction,value;
@@ -657,6 +686,14 @@ object CoreServiceManager {
                     value = value,
                 )
             )
+            if (value > 0 && parts[0] != AppConfig.TAG_DIRECT && parts[0] != AppConfig.TAG_BLOCKED &&
+                parts[0] != AppConfig.TAG_EXIT_NODE
+            ) {
+                when (parts[1]) {
+                    AppConfig.UPLINK -> proxiedUpTotal.addAndGet(value)
+                    AppConfig.DOWNLINK -> proxiedDownTotal.addAndGet(value)
+                }
+            }
         }
 //        LogUtil.d(AppConfig.TAG, "Queried outbound traffic stats: $result")
         return result
