@@ -74,6 +74,8 @@ fun HaminRoot(
     val tab = HaminTab.valueOf(tabName)
     var serversSubscription by rememberSaveable { mutableStateOf("") }
     var showImport by remember { mutableStateOf(false) }
+    var toolsSub by rememberSaveable { mutableStateOf("") }
+    val uiStateRoot by mainViewModel.uiState.collectAsStateWithLifecycle()
     val stateHolder = rememberSaveableStateHolder()
 
     BackHandler(enabled = tab != HaminTab.Home) { tabName = HaminTab.Home.name }
@@ -123,8 +125,13 @@ fun HaminRoot(
                         )
                     }
 
-                    HaminTab.Tools -> Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
+                    HaminTab.Tools -> when (HaminSubScreen.entries.firstOrNull { it.name == toolsSub }) {
+                        HaminSubScreen.Ai -> HaminAiScreen(uiStateRoot.isRunning, onBack = { toolsSub = "" }, contentPadding = contentPadding)
+                        HaminSubScreen.Lab -> NetworkLabScreen(uiStateRoot.isRunning, onBack = { toolsSub = "" }, contentPadding = contentPadding)
+                        HaminSubScreen.Stats -> StatisticsScreen(onBack = { toolsSub = "" }, contentPadding = contentPadding)
+                        null -> Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
                         ToolsScreen(
+                            onOpenSub = { toolsSub = it.name },
                             mainViewModel = mainViewModel,
                             onAction = onAction,
                             onNavigate = onNavigate,
@@ -132,6 +139,7 @@ fun HaminRoot(
                             onOpenServers = { tabName = HaminTab.Servers.name },
                             contentPadding = contentPadding,
                         )
+                        }
                     }
 
                     HaminTab.Settings -> Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
@@ -203,6 +211,7 @@ private fun HaminBottomBar(selected: HaminTab, onSelect: (HaminTab) -> Unit, mod
 /** HAMIN Tools tab: only tools that exist in the app and work; nothing here is a placeholder. */
 @Composable
 fun ToolsScreen(
+    onOpenSub: (HaminSubScreen) -> Unit,
     mainViewModel: MainViewModel,
     onAction: (MainAction) -> Unit,
     onNavigate: (MainDestination) -> Unit,
@@ -219,6 +228,19 @@ fun ToolsScreen(
             .padding(bottom = contentPadding.calculateBottomPadding())
     ) {
         HaminTabHeader(title = stringResource(R.string.hamin_tab_tools))
+
+        HaminSectionLabel(stringResource(R.string.hamin_tools_smart))
+        GlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+            HaminListRow(R.drawable.ic_hamin_logo, stringResource(R.string.hamin_ai_title), subtitle = stringResource(R.string.hamin_tools_ai_desc)) {
+                onOpenSub(HaminSubScreen.Ai)
+            }
+            HaminListRow(R.drawable.ic_stopwatch_24dp, stringResource(R.string.hamin_lab_title), subtitle = stringResource(R.string.hamin_tools_lab_desc)) {
+                onOpenSub(HaminSubScreen.Lab)
+            }
+            HaminListRow(R.drawable.ic_hamin_sort, stringResource(R.string.hamin_stats_title), subtitle = stringResource(R.string.hamin_tools_stats_desc)) {
+                onOpenSub(HaminSubScreen.Stats)
+            }
+        }
 
         HaminSectionLabel(stringResource(R.string.hamin_tools_tests))
         GlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
