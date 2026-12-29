@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.v2ray.ang.R
-import com.v2ray.ang.ui.mobile.compose.colorFabActive
 import com.v2ray.ang.ui.mobile.compose.colorFabInactiveDark
 import com.v2ray.ang.ui.mobile.compose.colorFabInactiveLight
 import com.v2ray.ang.ui.mobile.main.MainAction
@@ -169,7 +168,7 @@ fun MainBottomBar(
                         .padding(end = knobInset)
                         .size(KNOB_SIZE),
                     shape = CircleShape,
-                    containerColor = if (isRunning) colorFabActive
+                    containerColor = if (isRunning) MaterialTheme.colorScheme.primary
                     else if (isDarkTheme) colorFabInactiveDark
                     else colorFabInactiveLight
                 ) {
@@ -179,7 +178,7 @@ fun MainBottomBar(
                         contentDescription = stringResource(
                             if (isRunning) R.string.acc_stop else R.string.acc_start
                         ),
-                        tint = Color.White,
+                        tint = if (isRunning) MaterialTheme.colorScheme.onPrimary else Color.White,
                         modifier = Modifier
                             .size(24.dp)
                             .graphicsLayer { rotationZ = rotationAnim.value }

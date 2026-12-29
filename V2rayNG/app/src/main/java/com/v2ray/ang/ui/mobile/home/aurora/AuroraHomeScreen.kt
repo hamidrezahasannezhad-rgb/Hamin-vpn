@@ -66,6 +66,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -110,6 +112,7 @@ import com.v2ray.ang.ui.mobile.hamin.pingText
 import com.v2ray.ang.ui.mobile.hamin.rememberFlagBitmap
 import com.v2ray.ang.ui.mobile.hamin.rememberIsResumed
 import com.v2ray.ang.ui.mobile.hamin.rememberReducedMotion
+import com.v2ray.ang.ui.mobile.hamin.LocalAuroraPalette
 import com.v2ray.ang.ui.mobile.main.MainAction
 import com.v2ray.ang.ui.mobile.main.MainStatus
 import com.v2ray.ang.ui.mobile.main.component.MainDestination
@@ -624,11 +627,18 @@ internal fun AuroraConnectButton(
         AuroraAnim.spec(reducedMotion, AuroraAnim.LONG),
         label = "connect-glow"
     )
+    // The glass H is a light teal bitmap; on Crystal Light it is multiplied by the darkened primary so the mark
+    // keeps its glass shading but reaches a readable contrast on the white disc.
+    val palette = LocalAuroraPalette.current
+    val lightTheme = !palette.isDark
+    val markFilter = remember(lightTheme, palette.primary) {
+        if (lightTheme) ColorFilter.tint(palette.primary, BlendMode.Modulate) else null
+    }
     val markAlpha by animateFloatAsState(
         when (state) {
             AuroraConnectionState.Connected -> 1f
             AuroraConnectionState.Connecting -> 0.8f
-            else -> 0.5f
+            else -> if (lightTheme) 0.82f else 0.5f
         },
         AuroraAnim.spec(reducedMotion),
         label = "connect-mark"
@@ -683,6 +693,7 @@ internal fun AuroraConnectButton(
             Image(
                 painter = painterResource(R.drawable.h_glass),
                 contentDescription = null,
+                colorFilter = markFilter,
                 modifier = Modifier
                     .size(diameter * theme.hWidthFraction)
                     .alpha(markAlpha)
