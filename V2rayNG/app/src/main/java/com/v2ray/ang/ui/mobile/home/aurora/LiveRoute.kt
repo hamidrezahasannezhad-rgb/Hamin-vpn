@@ -3,8 +3,12 @@ package com.v2ray.ang.ui.mobile.home.aurora
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,45 +16,58 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.ConnectionTestResult
+import com.v2ray.ang.ui.mobile.hamin.AuroraAnim
+import com.v2ray.ang.ui.mobile.hamin.AuroraButton
+import com.v2ray.ang.ui.mobile.hamin.AuroraButtonKind
 import com.v2ray.ang.ui.mobile.hamin.CountryResolver
+import com.v2ray.ang.ui.mobile.hamin.FlagBadge
+import com.v2ray.ang.ui.mobile.hamin.StatusPill
 import com.v2ray.ang.ui.mobile.hamin.rememberFlagBitmap
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.sin
+import kotlinx.coroutines.delay
 
-/** HAMIN Live Route card on the home screen: the map of this connection, its origin and exit, and the exit test. */
+/**
+ * HAMIN Live Route: only this connection. Origin = the user's own country from the explicit, consented direct IP
+ * check; exit = the country measured through the tunnel after connecting. Nothing else is drawn (no other
+ * countries, no blinking markers), and a country without a known value shows "Unknown". The map is a visual aid.
+ */
 @Composable
 internal fun LiveRouteCard(
     theme: AuroraTheme,
@@ -70,123 +87,164 @@ internal fun LiveRouteCard(
     onCheckOrigin: (() -> Unit)?,
 ) {
     val unknown = stringResource(R.string.hamin_unknown)
+    val checking = stringResource(R.string.hamin_checking)
     val countryByCode = remember { AuroraMapData.countries.associateBy { it.code } }
-    val originCountry = originCode?.let { countryByCode[it] }
-    val exitCountry = exitCode?.let { countryByCode[it] }
-    val exitFlag = rememberFlagBitmap(exitCode)
     val connected = connectionState == AuroraConnectionState.Connected
-    val animTime = rememberAuroraClock(active = animate && connected, reducedMotion = reducedMotion)
-    val routeAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
-    val flagAlpha = remember { androidx.compose.animation.core.Animatable(1f) }
-    LaunchedEffect(originCode, exitCode, connectionState) {
-        val target = when (connectionState) {
-            AuroraConnectionState.Connected -> 1f
-            AuroraConnectionState.Connecting -> 0.45f
-            else -> 0.18f
+    Column(modifier = modifier.padding(vertical = 14.dp)) {
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.hamin_live_route_title),
+                color = theme.textPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            if (connected && exitTest != null && exitTest.delayMillis >= 0) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    StatusPill(text = stringResource(R.string.hamin_ping_ms, exitTest.delayMillis), color = theme.connected)
+                }
+            }
         }
-        routeAlpha.animateTo(target, androidx.compose.animation.core.tween(theme.motion.routeFadeMs))
-    }
-    LaunchedEffect(exitCode) {
-        if (!exitCode.isNullOrEmpty()) {
-            flagAlpha.snapTo(0f)
-            flagAlpha.animateTo(1f, androidx.compose.animation.core.tween(theme.motion.flagSwitchMs))
-        }
-    }
-    Column(modifier = modifier.padding(vertical = 12.dp)) {
-        Text(
-            text = stringResource(R.string.hamin_live_route_title),
-            color = theme.textPrimary,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 16.dp)
-        )
-        AuroraMap(
+        LiveRouteMap(
             theme = theme,
-            origin = originCountry,
-            dest = exitCountry,
-            destFlag = exitFlag,
-            animTimeMs = animTime,
+            origin = originCode?.let { countryByCode[it] },
+            dest = exitCode?.let { countryByCode[it] },
+            destFlag = rememberFlagBitmap(exitCode),
+            connected = connected,
+            animate = animate,
             reducedMotion = reducedMotion,
-            routeAlpha = routeAlpha.value,
-            flagAlpha = flagAlpha.value,
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 4.dp)
                 .aspectRatio(AuroraMapData.REF_WIDTH / AuroraMapData.REF_HEIGHT)
         )
-        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.hamin_map_origin) + ": " + when {
-                        originChecking -> stringResource(R.string.hamin_checking)
-                        originCode != null -> CountryResolver.displayName(originCode)
-                        else -> unknown
-                    },
-                    color = theme.secondaryText,
-                    fontSize = 12.sp
-                )
-                Text(
-                    text = stringResource(R.string.hamin_map_exit) + ": " + (exitCode?.let { CountryResolver.displayName(it) } ?: unknown),
-                    color = theme.secondaryText,
-                    fontSize = 12.sp
-                )
-            }
-            if (onCheckOrigin != null) {
-                Text(
-                    text = stringResource(R.string.hamin_origin_check_button),
-                    color = theme.accent,
-                    fontSize = 12.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(onClick = onCheckOrigin)
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                )
-            }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            RouteEndpoint(
+                label = stringResource(R.string.hamin_map_origin),
+                code = originCode,
+                ip = originIp,
+                fallback = if (originChecking) checking else unknown,
+                theme = theme,
+                alignEnd = false,
+                modifier = Modifier.weight(1f)
+            )
+            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+            Text(
+                text = if (rtl) "←" else "→",
+                color = if (connected) theme.accent else theme.idle,
+                fontSize = 18.sp,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            )
+            RouteEndpoint(
+                label = stringResource(R.string.hamin_map_exit),
+                code = exitCode,
+                ip = exitIp,
+                fallback = if (connected && exitTest == null && isTesting) checking else unknown,
+                theme = theme,
+                alignEnd = true,
+                modifier = Modifier.weight(1f)
+            )
         }
+        if (connected && exitTest != null && exitTest.delayMillis < 0) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.hamin_exit_test_failed, exitTest.errorMessage.ifBlank { "—" }),
+                color = theme.error,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+        } else if (connected && exitTest == null && !isTesting) {
+            Spacer(Modifier.height(6.dp))
+            Text(stringResource(R.string.hamin_exit_not_tested), color = theme.secondaryText, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
+        }
+        Column(Modifier.padding(horizontal = 16.dp)) { ExitMismatch(theme, declaredCode, exitCode) }
         if (originFailed) {
-            Text(stringResource(R.string.hamin_origin_check_failed), color = theme.error, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 16.dp))
+            Spacer(Modifier.height(6.dp))
+            Text(stringResource(R.string.hamin_origin_check_failed), color = theme.error, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
         }
-        if (connected) {
-            Spacer(Modifier.height(8.dp))
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                ExitDetails(theme, exitTest, exitCode, exitIp, isTesting, unknown)
-                ExitMismatch(theme, declaredCode, exitCode)
+        if (onCheckOrigin != null) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (originCode == null) {
+                    Text(
+                        text = stringResource(R.string.hamin_live_route_hint),
+                        color = theme.secondaryText,
+                        fontSize = 12.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                AuroraButton(
+                    text = stringResource(R.string.hamin_origin_check_button),
+                    kind = AuroraButtonKind.Outline,
+                    onClick = onCheckOrigin
+                )
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
             text = stringResource(R.string.hamin_map_disclaimer),
-            color = theme.secondaryText.copy(alpha = 0.85f),
+            color = theme.secondaryText,
             fontSize = 10.sp,
             modifier = Modifier.padding(horizontal = 16.dp)
         )
     }
 }
 
+/** One end of the route: flag (when the country is known) and localized name, or the fallback word. */
 @Composable
-private fun rememberAuroraClock(active: Boolean, reducedMotion: Boolean): Long {
-    var timeMs by remember { mutableStateOf(0L) }
-    LaunchedEffect(active, reducedMotion) {
-        if (!active || reducedMotion) return@LaunchedEffect
-        var last = withFrameNanos { it }
-        while (true) {
-            withFrameNanos { now ->
-                timeMs += ((now - last) / 1_000_000L).coerceAtLeast(0L)
-                last = now
+private fun RouteEndpoint(
+    label: String,
+    code: String?,
+    ip: String?,
+    fallback: String,
+    theme: AuroraTheme,
+    alignEnd: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier, horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start) {
+        Text(text = label, color = theme.secondaryText, fontSize = 11.sp)
+        Spacer(Modifier.height(3.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!code.isNullOrEmpty()) {
+                FlagBadge(code, width = 24.dp, height = 16.dp)
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                text = code?.let { CountryResolver.displayName(it) } ?: fallback,
+                color = if (code != null) theme.textPrimary else theme.secondaryText,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (!ip.isNullOrBlank()) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Text(text = ip, color = theme.secondaryText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
-    return timeMs
 }
 
+/** The dotted map, drawn once into a bitmap per theme color. */
 @Composable
-private fun rememberMapBitmap(theme: AuroraTheme): ImageBitmap {
-    return remember(theme) {
+private fun rememberMapBitmap(dot: Color): ImageBitmap {
+    return remember(dot) {
         val w = AuroraMapData.REF_WIDTH.toInt()
         val h = AuroraMapData.REF_HEIGHT.toInt()
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = AndroidCanvas(bmp)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.argb((theme.mapDot.alpha * 255).toInt(), (theme.mapDot.red * 255).toInt(), (theme.mapDot.green * 255).toInt(), (theme.mapDot.blue * 255).toInt())
+            color = dot.toArgb()
             style = Paint.Style.FILL
         }
         val step = AuroraMapData.DOT_STEP
@@ -205,125 +263,142 @@ private fun rememberMapBitmap(theme: AuroraTheme): ImageBitmap {
 private fun refPoint(country: AuroraCountry): Offset =
     Offset(190f + 1.18f * country.longitude, 135f - 1.18f * country.latitude)
 
+/**
+ * The route map. Motion: a one-shot draw-in of the curve when both ends become known, then (only while connected,
+ * visible and with system animations on) a light travelling the curve at ~30 fps. The destination flag is static.
+ * State is read inside the draw block, so animation frames redraw the canvas without recomposing the screen.
+ */
 @Composable
-private fun AuroraMap(
+private fun LiveRouteMap(
     theme: AuroraTheme,
     origin: AuroraCountry?,
     dest: AuroraCountry?,
     destFlag: ImageBitmap?,
-    animTimeMs: Long,
+    connected: Boolean,
+    animate: Boolean,
     reducedMotion: Boolean,
-    routeAlpha: Float,
-    flagAlpha: Float,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
-    val mapBitmap = rememberMapBitmap(theme)
+    val mapBitmap = rememberMapBitmap(theme.mapDot)
+    val hasRoute = origin != null && dest != null && origin.code != dest.code
+    val drawIn = remember { Animatable(0f) }
+    LaunchedEffect(origin?.code, dest?.code) {
+        if (hasRoute) {
+            if (reducedMotion || !animate) {
+                drawIn.snapTo(1f)
+            } else {
+                drawIn.snapTo(0f)
+                drawIn.animateTo(1f, tween(theme.motion.routeDrawMs, easing = FastOutSlowInEasing))
+            }
+        } else {
+            drawIn.snapTo(0f)
+        }
+    }
+    val routeAlpha by animateFloatAsState(
+        if (connected) 1f else 0.45f,
+        AuroraAnim.spec(reducedMotion, theme.motion.routeFadeMs),
+        label = "route-alpha"
+    )
+    val flagFade = remember { Animatable(1f) }
+    LaunchedEffect(dest?.code) {
+        if (dest != null && !reducedMotion) {
+            flagFade.snapTo(0f)
+            flagFade.animateTo(1f, tween(theme.motion.flagSwitchMs))
+        } else {
+            flagFade.snapTo(1f)
+        }
+    }
+    val light = remember { mutableFloatStateOf(-1f) }
+    val lightActive = animate && connected && hasRoute
+    LaunchedEffect(lightActive) {
+        if (!lightActive) {
+            light.floatValue = -1f
+            return@LaunchedEffect
+        }
+        val period = theme.motion.lightTravelMs
+        val start = withFrameMillis { it }
+        while (true) {
+            val now = withFrameMillis { it }
+            light.floatValue = ((now - start) % period) / period.toFloat()
+            delay(theme.motion.routeFrameMs)
+        }
+    }
+
     Canvas(modifier = modifier) {
         val scale = size.width / AuroraMapData.REF_WIDTH
-        drawImage(
-            image = mapBitmap,
-            dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
-        )
+        drawImage(image = mapBitmap, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
         fun point(country: AuroraCountry): Offset = refPoint(country) * scale
 
-        var lightT = 0f
-        if (origin != null && dest != null && origin.code != dest.code) {
-            val p0 = point(origin)
-            val p1 = point(dest)
+        if (hasRoute) {
+            val p0 = point(origin!!)
+            val p1 = point(dest!!)
             val midX = (p0.x + p1.x) / 2f
             val midY = (min(p0.y, p1.y) - abs(p1.x - p0.x) * 0.36f).coerceAtLeast(8f * scale)
-            val alpha = routeAlpha
             val path = Path().apply {
                 moveTo(p0.x, p0.y)
                 quadraticTo(midX, midY, p1.x, p1.y)
             }
-            drawPath(path, color = theme.accent.copy(alpha = 0.22f * alpha), style = Stroke(width = 7f * scale, cap = StrokeCap.Round))
-            drawPath(path, color = theme.accent.copy(alpha = 0.85f * alpha), style = Stroke(width = 1.8f * scale, cap = StrokeCap.Round))
-            drawCircle(color = theme.accent.copy(alpha = 0.9f * alpha), radius = 4.5f * scale, center = p0)
-            drawCircle(color = theme.warm.copy(alpha = 0.9f * alpha), radius = 4.0f * scale, center = p1)
+            val progress = drawIn.value
+            val shown = if (progress >= 0.999f) path else Path().also { seg ->
+                val measure = PathMeasure()
+                measure.setPath(path, false)
+                measure.getSegment(0f, measure.length * progress, seg, true)
+            }
+            drawPath(shown, color = theme.accent.copy(alpha = 0.18f * routeAlpha), style = Stroke(width = 6f * scale, cap = StrokeCap.Round))
+            drawPath(shown, color = theme.accent.copy(alpha = 0.9f * routeAlpha), style = Stroke(width = 1.8f * scale, cap = StrokeCap.Round))
+            drawCircle(color = theme.accent.copy(alpha = routeAlpha), radius = 3.6f * scale, center = p0)
 
-            lightT = if (reducedMotion) 0.5f else (animTimeMs % 3600L) / 3600L.toFloat()
-            val inv = 1f - lightT
-            val lx = inv * inv * p0.x + 2f * inv * lightT * midX + lightT * lightT * p1.x
-            val ly = inv * inv * p0.y + 2f * inv * lightT * midY + lightT * lightT * p1.y
-            drawCircle(color = theme.accentSoft.copy(alpha = 0.25f * alpha), radius = 9f * scale, center = Offset(lx, ly))
-            drawCircle(color = Color.White.copy(alpha = alpha), radius = 3.2f * scale, center = Offset(lx, ly))
+            val t = light.floatValue
+            if (t >= 0f && progress >= 0.999f) {
+                val inv = 1f - t
+                val lx = inv * inv * p0.x + 2f * inv * t * midX + t * t * p1.x
+                val ly = inv * inv * p0.y + 2f * inv * t * midY + t * t * p1.y
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(theme.accentSoft.copy(alpha = 0.55f), Color.Transparent),
+                        center = Offset(lx, ly),
+                        radius = 9f * scale
+                    ),
+                    radius = 9f * scale,
+                    center = Offset(lx, ly)
+                )
+                drawCircle(color = theme.accent, radius = 2.6f * scale, center = Offset(lx, ly))
+            }
         } else if (origin != null) {
-            drawCircle(color = theme.accent.copy(alpha = 0.9f), radius = 4.5f * scale, center = point(origin))
+            drawCircle(color = theme.accent, radius = 3.6f * scale, center = point(origin))
         }
-        if (dest != null && (origin == null || origin.code == dest.code)) {
-            drawCircle(color = theme.warm, radius = 4.5f * scale, center = point(dest))
-        }
-        if (dest != null && destFlag != null) {
+
+        if (dest != null) {
             val p = point(dest)
-            val flagW = 55.2f * scale
-            val flagH = 32.2f * scale
-            val poleH = flagH + 8f * scale
-            val openLeft = p.x > size.width - flagW - 16f * scale
-            val poleX = p.x
-            val baseY = p.y
-            val topY = (baseY - poleH).coerceAtLeast(5f * scale)
-            val xStart = if (openLeft) poleX - flagW else poleX
-            val nearDest = if (origin != null) ((lightT - 0.86f) / 0.14f).coerceIn(0f, 1f) else 0f
-            val amplitude = (3.25f + (6f - 3.25f) * nearDest) * scale
-            val fade = flagAlpha
-
-            val haloRadius = flagW * 0.85f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(theme.warm.copy(alpha = 0.22f * fade), Color.Transparent),
-                    center = Offset(poleX, topY + flagH / 2f),
-                    radius = haloRadius
-                ),
-                radius = haloRadius,
-                center = Offset(poleX, topY + flagH / 2f)
-            )
-            drawLine(
-                color = theme.secondaryText.copy(alpha = 0.8f * fade),
-                start = Offset(poleX, baseY),
-                end = Offset(poleX, topY),
-                strokeWidth = 1.6f * scale
-            )
-            drawCircle(color = theme.warm.copy(alpha = fade), radius = 2.2f * scale, center = Offset(poleX, topY))
-
-            val cols = 20
-            val phase = if (reducedMotion) 0f else (animTimeMs % 2100L) / 2100L.toFloat() * (2f * PI.toFloat())
-            val colW = flagW / cols
-            val srcW = max(1, destFlag.width / cols)
-            for (i in 0 until cols) {
-                val u = i / (cols - 1f)
-                val wave = sin(phase - u * 3.4f)
-                val dy = amplitude * u * wave
-                drawImage(
-                    image = destFlag,
-                    srcOffset = IntOffset(i * srcW, 0),
-                    srcSize = IntSize(srcW, destFlag.height),
-                    dstOffset = IntOffset((xStart + i * colW).roundToInt(), (topY + dy).roundToInt()),
-                    dstSize = IntSize((colW + 1.5f).roundToInt(), flagH.roundToInt()),
-                    alpha = fade
+            val fade = flagFade.value
+            drawCircle(color = theme.warm.copy(alpha = fade), radius = 3.8f * scale, center = p)
+            drawCircle(color = theme.warm.copy(alpha = 0.5f * fade), radius = 8f * scale, center = p, style = Stroke(width = 1.2f * scale))
+            if (destFlag != null) {
+                val fw = 30f * scale
+                val fh = 20f * scale
+                val top = (p.y - fh - 12f * scale).coerceAtLeast(2f * scale)
+                val openStart = p.x + fw + 4f * scale > size.width
+                val left = if (openStart) p.x - fw else p.x
+                drawLine(
+                    color = theme.secondaryText.copy(alpha = 0.8f * fade),
+                    start = p,
+                    end = Offset(p.x, top),
+                    strokeWidth = 1.3f * scale
                 )
-                val shade = (0.16f + 0.22f * sin(phase - u * 3.4f + 1.2f)).coerceIn(0f, 0.4f) * fade
-                drawRect(
-                    color = Color.Black.copy(alpha = shade),
-                    topLeft = Offset(xStart + i * colW, topY + dy),
-                    size = Size(colW + 1f, flagH)
-                )
-                val light = (0.10f * sin(phase - u * 3.4f + 3.6f)).coerceAtLeast(0f) * fade
-                if (light > 0f) {
-                    drawRect(
-                        color = Color.White.copy(alpha = light),
-                        topLeft = Offset(xStart + i * colW, topY + dy),
-                        size = Size(colW + 1f, flagH)
+                val frame = Path().apply {
+                    addRoundRect(RoundRect(left, top, left + fw, top + fh, CornerRadius(3f * scale)))
+                }
+                clipPath(frame) {
+                    drawImage(
+                        image = destFlag,
+                        srcOffset = IntOffset.Zero,
+                        srcSize = IntSize(destFlag.width, destFlag.height),
+                        dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+                        dstSize = IntSize(fw.roundToInt(), fh.roundToInt()),
+                        alpha = fade
                     )
                 }
-            }
-            if (nearDest > 0.05f) {
-                drawCircle(
-                    color = theme.warm.copy(alpha = 0.75f * nearDest),
-                    radius = (12f + 6f * nearDest) * scale,
-                    center = p,
-                    style = Stroke(width = 1.6f * scale)
-                )
+                drawPath(frame, color = theme.textPrimary.copy(alpha = 0.28f * fade), style = Stroke(width = 1f * scale))
             }
         }
     }
