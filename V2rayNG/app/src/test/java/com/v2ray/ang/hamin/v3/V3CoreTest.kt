@@ -45,6 +45,28 @@ class V3CoreTest {
         assertEquals(HealthState.DISCONNECTED, ConnectionHealth.assess(ok.copy(serverReachable = StageStatus.FAILED), 100, 10, 1.0).state)
     }
 
+    @Test fun latencySuccessWithoutDataTransferIsConnectedNoData() {
+        val noBytes = ConnectionHealth.buildProbe(
+            latencyTestPassed = true, tunnelUp = true, dnsResolved = true, bytesUp = 0, bytesDown = 0,
+        )
+        assertEquals(StageStatus.FAILED, noBytes.dataTransfer)
+        val a = ConnectionHealth.assess(noBytes, 120, 30, 0.95)
+        assertEquals(HealthState.CONNECTED_NO_DATA, a.state)
+        assertEquals("data", a.failedStage)
+        assertTrue(a.evidenceSufficient)
+
+        val oneWayNull = ConnectionHealth.buildProbe(true, true, true, bytesUp = 0, bytesDown = null)
+        assertEquals(HealthState.CONNECTED_NO_DATA, ConnectionHealth.assess(oneWayNull, 120, 30, 0.95).state)
+        assertEquals(StageStatus.UNKNOWN, ConnectionHealth.dataTransferStatus(null, null))
+
+        val withBytes = ConnectionHealth.buildProbe(true, true, true, bytesUp = 512, bytesDown = 4096)
+        assertEquals(StageStatus.OK, withBytes.dataTransfer)
+        assertEquals(HealthState.HEALTHY, ConnectionHealth.assess(withBytes, 120, 30, 0.95).state)
+
+        val latencyFailed = ConnectionHealth.buildProbe(false, true, true, 0, 0)
+        assertEquals(HealthState.DISCONNECTED, ConnectionHealth.assess(latencyFailed, 120, 30, 0.95).state)
+    }
+
     @Test fun unknownDataIsNeverCalledHealthy() {
         val a = ConnectionHealth.assess(ok.copy(dataTransfer = StageStatus.UNKNOWN), 100, 10, 1.0)
         assertEquals(HealthState.CONNECTED_NO_DATA, a.state)

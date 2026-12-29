@@ -27,6 +27,44 @@ data class HealthAssessment(
 )
 
 object ConnectionHealth {
+    /** A latency test alone never proves data flow: at least one real byte must cross the tunnel. */
+    fun dataTransferStatus(bytesUp: Long?, bytesDown: Long?): StageStatus {
+        if (bytesUp == null && bytesDown == null) return StageStatus.UNKNOWN
+        val up = (bytesUp ?: 0L).coerceAtLeast(0L)
+        val down = (bytesDown ?: 0L).coerceAtLeast(0L)
+        return if (up + down > 0L) StageStatus.OK else StageStatus.FAILED
+    }
+
+    /**
+     * Builds the real-connect probe from the app's own checks. A successful latency test proves only that the
+     * server answers. When the tunnel carried no real bytes, [RealConnectProbe.dataTransfer] is FAILED, so
+     * [assess] reports CONNECTED_NO_DATA ("data") and never HEALTHY.
+     */
+    fun buildProbe(
+        latencyTestPassed: Boolean?,
+        tunnelUp: Boolean?,
+        dnsResolved: Boolean?,
+        bytesUp: Long?,
+        bytesDown: Long?,
+    ): RealConnectProbe = RealConnectProbe(
+        serverReachable = when (latencyTestPassed) {
+            true -> StageStatus.OK
+            false -> StageStatus.FAILED
+            null -> StageStatus.UNKNOWN
+        },
+        tunnelUp = when (tunnelUp) {
+            true -> StageStatus.OK
+            false -> StageStatus.FAILED
+            null -> StageStatus.UNKNOWN
+        },
+        dns = when (dnsResolved) {
+            true -> StageStatus.OK
+            false -> StageStatus.FAILED
+            null -> StageStatus.UNKNOWN
+        },
+        dataTransfer = dataTransferStatus(bytesUp, bytesDown),
+    )
+
     fun assess(
         probe: RealConnectProbe,
         latencyMillis: Int?,
