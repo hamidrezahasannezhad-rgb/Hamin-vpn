@@ -1,32 +1,26 @@
-# Roadmap — HAMIN VPN Aurora
+# HAMIN VPN Aurora — release plan
 
-✅ done+tested · 🟡 implemented, needs device test · 🔵 in progress · 🔴 not started / blocked
+## Current decision · 2026-12-29
 
-## Phase 1 — critical functional completion (branch `hamin/aurora-phase1`)
-| Item | Status |
-|---|---|
-| APK ↔ source audit, baseline tag/branch | ✅ (AUDIT, tag `aurora-baseline-2026-12-28`) |
-| Navigation (5 tabs) | 🟡 |
-| Config manager / server list / manual selection | 🟡 |
-| Real ping (TCP + real delay) | 🟡 |
-| Active config on Home | 🟡 |
-| Map origin/exit from real data only | 🟡 |
-| Subscription manager | 🟡 |
-| Import (clipboard/QR/gallery/file/URL + preview) | 🟡 |
-| Backup & Restore (incl. PattNG zip) | 🟡 |
-| About + Privacy | 🟡 |
-| Rebranding + Aurora theme on inherited screens | 🟡 |
-| Permanent signing in CI | 🟡 workflow ready; secrets to be added by owner; not run |
-| First release-signed CI build + APK to owner | 🔴 waiting for secrets + a dispatched run |
-| Device tests (TEST_REPORT.md checklist) | 🔴 pending device |
+One integrated **3.0.0** release replaces the proposed 2.5.1–2.8.0 sequence. Test modules separately and together. Deliver one verified release-signed arm64-v8a APK for the Galaxy A73. Internal builds are allowed. No scheduled publication.
 
-## Phase 2 — advanced features
-Home completion, HAMIN Live Route, GPS spoof (manual / server / custom coordinates), advanced settings, engine
-compatibility, diagnostics, theme completion (glass styling of inherited screens' layouts, not just colors),
-full Persian/English localisation of inherited screens. Port of PattNG P86/P87 is being done by a separate agent on
-its own branch (do not touch AndroidLibXrayLite / Xray pins here).
+- [Detailed feature scope and acceptance criteria (FA)](docs/hamin/HAMIN_AI_ROADMAP_FA.md)
+- [Hark implementation brief (FA)](docs/hamin/HARK_V3_FA.md)
 
-## Phase 3 — intelligence & optimisation
-Smart server selection, automatic failover, stability analysis, HAMIN Network Lab (work exists on unmerged
-`hamin/aether-lab`, P78-based — needs rebase onto P85), AI auto-setup (user's own API key), performance, security
-review (Keystore-encrypted secrets from `work/sec-*`), HAMIN update channel, final production build.
+## Baseline and evidence
+
+- 2.5.0 (4000768), P87 port, permanent signing, CI [52354429153](https://github.com/hamidrezahasannezhad-rgb/Hamin-vpn/actions/runs/52354429153). Owner reports 7–8 hours of use with several profiles on A73. See [test report](TEST_REPORT.md) for outstanding cases.
+- Existing app includes five tabs, server selection, TCP and real-delay tests, import, subscriptions, backup/restore, About and Privacy. Preserve these features and existing profiles.
+- UI work at c044d3fcb180bdbd56ab3854e90f22642bd98e01 passed four isolated location tests. Full Android build and device validation for this change are pending.
+- The old hamin/aether-lab code is a candidate for selective integration. Its benchmarks have not been verified through a real tunnel.
+
+## 3.0.0 scope · planned
+
+- Finish Aurora and Live Route, readable navigation, Persian RTL and English LTR, consistent themes.
+- Real Connect, Stability Score, Smart Failover, Connection Doctor and Live Traffic.
+- Network Memory, Network Lab and one fully automatic HAMIN AI button. Local operation, measured rollback, optional privacy-preserving online analysis.
+- IP Lock, Smart Routing and encrypted Secure Backup. Preserve existing security controls.
+
+## Later reviews
+
+Review both upstream projects independently roughly every two weeks. Ship only useful tested changes. Explore Iran Network Intelligence using local network history. Earlier backlog items (GPS simulation, engine compatibility, update channel, remaining localization and security review) remain tracked for separate review. Never use simulated location as a measured exit.

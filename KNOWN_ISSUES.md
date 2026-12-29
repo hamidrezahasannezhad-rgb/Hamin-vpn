@@ -1,11 +1,8 @@
 # Known issues — HAMIN VPN Aurora 2.5.0 (Phase 1)
 
-1. **No device test yet.** Every Phase 1 feature is compiled and unit-tested only; behaviour on the Galaxy A73 is
-   unverified (TEST_REPORT.md).
-2. **One-time uninstall required.** The installed 2.4.7 (4000767) is signed with a lost throw-away key. The first
-   release-signed APK cannot update it; data of the old install cannot be exported (it had no reachable backup UI).
-3. **Release signing needs the four `HAMIN_KEYSTORE_*` secrets** in the repo; until the owner adds them a
-   `signing=release` run stops at the signing step (by design). The new signing/verification steps have not run in CI.
+1. **Partial device coverage.** The owner tested 2.5.0 on A73. The complete device matrix and subsequent UI changes remain unverified.
+2. **Legacy install only.** Moving from the old 2.4.7 throw-away key required uninstalling once. Preserve the 2.5.0 install and its data when testing 3.0.0.
+3. **Signing.** Release signing and certificate verification passed in run 52354429153. Recheck the signer on every candidate.
 4. **Native cores cannot be built in the sandbox** (no NDK/Go/Rust): a local APK has no Aether/Psiphon/lyrebird/hev
    libraries and must not be installed as a real build. CI is the only source of installable APKs.
 5. **Check for updates** is not offered: `AppConfig.UPDATE_CHECK_ENABLED = false`; the repo is private, so the app
@@ -31,5 +28,4 @@
 15. **Strict JSON config loading**: the core now refuses JSON/YAML configs with trailing data after the top-level object.
     App-generated configs are clean; a user "custom config" that loaded before may now fail — fix by removing the
     trailing text.
-16. **P87 core not built yet**: the sandbox AAR is the old Xray (P85); compile/unit tests ran against it. The new AAR
-    (AndroidLibXrayLite c4f9fe83 / xray-core a961f9a47fe6) is built only by CI.
+16. **P87 core.** CI run 52354429153 built the patched AAR from source. Earlier local tests using the P85 AAR do not establish device compatibility.

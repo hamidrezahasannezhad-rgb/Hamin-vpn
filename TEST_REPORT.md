@@ -1,7 +1,7 @@
 # Test report — HAMIN VPN Aurora 2.5.0 (Phase 1)
 
 Date: 2026-12-28 (Asia/Tehran). Environment: development sandbox (aarch64 Linux, JDK 21.0.13, Android SDK 37.1,
-Gradle 9.9.4 with `--dependency-verification strict`, CI-built `libv2ray.aar`). **No phone test has been run.**
+Gradle 9.9.4 with `--dependency-verification strict`, CI-built `libv2ray.aar`). The initial sandbox run did not include a phone.
 
 Build results and test results are listed separately. ✅ = actually run and passed here.
 
@@ -48,7 +48,7 @@ x86 APKs carry no Aether/Psiphon/lyrebird (by design: CI builds those for arm64-
 inherited engine/config code; the new Phase 1 Compose screens have no unit tests.
 `licenseFdroidReleaseReport` (CI step) was not run locally.
 
-## C. Pending Device Test (Galaxy A73, Android 16, MCI) — none run yet
+## C. Pending Device Test (Galaxy A73, Android 16, MCI) — full checklist still pending
 Install: uninstall the old 2.4.7 build once, install the CI `HAMIN-VPN_2.5.0_arm64-v8a.apk` (release-signed).
 
 | # | Test | Status |
@@ -72,4 +72,6 @@ Install: uninstall the old 2.4.7 build once, install the CI `HAMIN-VPN_2.5.0_arm
 | 17 | Many configs (hundreds): list scroll, test-all memory/CPU | 🟡 Pending Device Test |
 | 18 | **In-place upgrade**: two consecutive release builds, install 2nd over 1st, data kept (BUILD_INSTRUCTIONS.md §4) | 🟡 Pending Device Test |
 
-Screenshots: none yet (no device run).
+Owner observation (2026-12-29): 2.5.0 installed on A73; 7–8 hours of use with multiple profiles reported. The recording showed navigation overlap, crowded map, mixed themes and a reported Indonesia/Poland discrepancy. The actual exit was not independently verified. No raw recording or credentials are included.
+
+Post-baseline: four isolated route tests passed for c044d3fc. Full build, device regression and in-place upgrade to 3.0.0 remain pending. See [acceptance plan](docs/hamin/HARK_V3_FA.md).

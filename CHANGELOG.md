@@ -1,16 +1,20 @@
 # Changelog — HAMIN VPN Aurora
 
 Statuses: ✅ done and tested · 🟡 implemented, needs real-device test · 🔵 in progress · 🔴 not done / blocked.
-"Tested" here means compiled + unit tests in the sandbox; nothing below has been run on a phone yet.
+"Tested" here means compiled + unit tests in the sandbox; partial device observations are recorded separately in TEST_REPORT.md.
 
-## 2.5.0 (versionCode 4000768) — Phase 1, branch `hamin/aurora-phase1` — unreleased, no APK built yet
+## Unreleased — target 3.0.0
+
+- Route UI work (c044d3fc) awaits Android validation. [Full scope](ROADMAP.md) is planned, not shipped.
+
+## 2.5.0 (versionCode 4000768) — Phase 1, branch `hamin/aurora-phase1` — release-signed CI build 52354429153
 
 Version / build
-- 🟡 versionName 2.5.0, versionCode 4000768 (> installed 4000767); applicationId `com.hamin.vpn` unchanged.
+- 🟡 versionName 2.5.0, versionCode 4000768 (> previous 4000767); applicationId `com.hamin.vpn` unchanged.
 - 🟡 `Utils.isXray()` recognises `com.hamin.vpn` (no extra HTTP inbound on socks+1) — 567ffa86.
 - 🟡 `BuildConfig.HAMIN_BUILD_NUMBER` from `-PhaminBuildNumber` (CI run number; "local" otherwise) — 191d8dce.
 - 🟡 CI release signing with the permanent HAMIN key only; fails without the secrets; apksigner fingerprint check;
-  explicit `signing=test` mode with TEST-named APKs — e56be586. (Not run in CI yet.)
+  explicit `signing=test` mode with TEST-named APKs — e56be586. (Verified in CI.)
 
 Features (commits 3e0f63e6 … bdfc48e8, 4340e390, 63b0492f)
 - 🟡 Navigation: five tabs Home / Servers / Subscriptions / Tools / Settings (`ui/mobile/hamin/HaminRoot.kt`).
@@ -38,7 +42,7 @@ Features (commits 3e0f63e6 … bdfc48e8, 4340e390, 63b0492f)
 
 Upstream PattNG 2.4.9-P86/P87 port (branch `hamin/pattng-p87-port`, merged into `hamin/aurora-phase1`; details in PORT_P87.md)
 - 🟡 Xray core: AndroidLibXrayLite c4f9fe83, `patterniha/xray-core` a961f9a47fe6 (v26.12.27); `ci/pins.env` updated
-  (PIN_ANDROIDLIBXRAYLITE, XRAY_MODULE_EXPECTED, XRAY_GOSUM_H1). Go 1.27.4 unchanged. AAR not built yet (CI).
+  (PIN_ANDROIDLIBXRAYLITE, XRAY_MODULE_EXPECTED, XRAY_GOSUM_H1). Go 1.27.4 unchanged. AAR built in CI run 52354429153.
 - 🟡 **Mux is now per profile** (VMess/VLESS editors; Xray `multiplex` settings). The old global Mux settings were
   removed from Settings; old global values are ignored, so Mux is **off for every profile** until enabled per profile.
   Share links can carry Mux.
