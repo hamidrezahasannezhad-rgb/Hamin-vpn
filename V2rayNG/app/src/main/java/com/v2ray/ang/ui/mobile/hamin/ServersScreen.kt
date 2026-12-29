@@ -351,6 +351,7 @@ fun ServersScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            com.v2ray.ang.ui.mobile.home.aurora.ServerCountryMenu(mainViewModel, onAction)
             ServerFilter.entries.forEach { f ->
                 HaminChip(filterLabel(f), selected = filter == f) { filterName = f.name }
             }
@@ -658,11 +659,11 @@ private fun ServerCard(
             .background(if (isSelectedServer || checked) HaminColors.Teal.copy(alpha = 0.10f) else HaminColors.Glass)
             .border(1.dp, borderColor, shape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 10.dp)
+            .padding(start = 12.dp, end = 10.dp, top = 12.dp, bottom = 8.dp)
     ) {
         Row(verticalAlignment = Alignment.Top) {
             if (entry.countryCode != null) {
-                FlagBadge(entry.countryCode, modifier = Modifier.padding(top = 2.dp))
+                FlagBadge(entry.countryCode, modifier = Modifier.padding(top = 2.dp), width = 36.dp, height = 24.dp)
                 Spacer(Modifier.width(10.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
@@ -671,8 +672,7 @@ private fun ServerCard(
                     color = Color.White,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    lineHeight = 21.sp
                 )
                 val secondLine = listOfNotNull(
                     entry.countryCode?.let { CountryResolver.displayName(it) },

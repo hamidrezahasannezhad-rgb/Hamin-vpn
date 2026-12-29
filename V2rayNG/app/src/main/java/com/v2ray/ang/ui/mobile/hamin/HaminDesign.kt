@@ -34,12 +34,12 @@ import com.v2ray.ang.ui.mobile.home.aurora.MidnightAuroraTheme
 
 /**
  * HAMIN Aurora design tokens and small glass components shared by the tab screens.
- * Brand colors: #00C9C8 (teal), #38A8FF (blue), #A4E8F0 (ice), #142B3A (deep slate).
+ * Brand colors: #32D6C5 (teal), #68B9FF (blue), #B6E8FF (ice), #142B3A (deep slate).
  */
 object HaminColors {
-    val Teal = Color(0xFF00C9C8)
-    val Blue = Color(0xFF38A8FF)
-    val Ice = Color(0xFFA4E8F0)
+    val Teal = Color(0xFF32D6C5)
+    val Blue = Color(0xFF68B9FF)
+    val Ice = Color(0xFFB6E8FF)
     val Slate = Color(0xFF142B3A)
     val BackgroundTop = MidnightAuroraTheme.backgroundTop
     val BackgroundMid = MidnightAuroraTheme.backgroundMid
@@ -52,8 +52,8 @@ object HaminColors {
     val Success = Color(0xFF3DDC97)
     val Danger = Color(0xFFFF8A80)
     val Warning = Color(0xFFFFCF98)
-    val NavBackground = Color(0xE60E2238)
-    val SheetBackground = Color(0xFF0B2036)
+    val NavBackground = Color(0xF011233B)
+    val SheetBackground = Color(0xFF10243A)
 
     val backgroundBrush: Brush
         get() = Brush.verticalGradient(listOf(BackgroundTop, BackgroundMid, BackgroundBottom))

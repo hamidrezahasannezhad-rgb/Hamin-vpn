@@ -29,7 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /*
- * HAMIN Aurora palette. Brand: Turquoise #00C9C8, Sky Blue #38A8FF, Ice Blue #A4E8F0, Deep Navy #142B3A.
+ * HAMIN Aurora palette. Brand: Turquoise #32D6C5, Sky Blue #68B9FF, Ice Blue #B6E8FF, Deep Navy #142B3A.
  * In the light scheme the turquoise/sky accents are darkened (#007A7A / #1F7FD1) so text on them keeps a readable
  * contrast on white; the dark scheme uses the brand colors as they are on the Aurora navy background; AMOLED is the
  * dark scheme on pure black. Dynamic (wallpaper) color is off by default so inherited screens match the Aurora home.
@@ -37,7 +37,7 @@ import kotlinx.coroutines.flow.asStateFlow
 private val LightColor = lightColorScheme(
     primary = Color(0xFF007A7A), // Deep turquoise
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFA4E8F0), // Ice Blue
+    primaryContainer = Color(0xFFB6E8FF), // Ice Blue
     onPrimaryContainer = Color(0xFF142B3A), // Deep Navy
     secondary = Color(0xFF1F7FD1), // Deep sky blue
     onSecondary = Color(0xFFFFFFFF),
@@ -61,7 +61,7 @@ private val LightColor = lightColorScheme(
     outlineVariant = Color(0xFFC2D4DD),
     inverseSurface = Color(0xFF142B3A),
     inverseOnSurface = Color(0xFFE8F4F8),
-    inversePrimary = Color(0xFF00C9C8),
+    inversePrimary = Color(0xFF32D6C5),
     scrim = Color(0xFF000000),
     surfaceTint = Color(0xFF007A7A),
     surfaceContainerLowest = Color(0xFFFFFFFF),
@@ -72,15 +72,15 @@ private val LightColor = lightColorScheme(
 )
 
 private val DarkColor = darkColorScheme(
-    primary = Color(0xFF00C9C8), // Turquoise
+    primary = Color(0xFF32D6C5), // Turquoise
     onPrimary = Color(0xFF00302F),
     primaryContainer = Color(0xFF00504F),
-    onPrimaryContainer = Color(0xFFA4E8F0), // Ice Blue
-    secondary = Color(0xFF38A8FF), // Sky Blue
+    onPrimaryContainer = Color(0xFFB6E8FF), // Ice Blue
+    secondary = Color(0xFF68B9FF), // Sky Blue
     onSecondary = Color(0xFF00315A),
     secondaryContainer = Color(0xFF0D4A7A),
     onSecondaryContainer = Color(0xFFD3EAFF),
-    tertiary = Color(0xFFA4E8F0), // Ice Blue
+    tertiary = Color(0xFFB6E8FF), // Ice Blue
     onTertiary = Color(0xFF142B3A), // Deep Navy
     tertiaryContainer = Color(0xFF1E4053),
     onTertiaryContainer = Color(0xFFD8F5FA),
@@ -88,19 +88,19 @@ private val DarkColor = darkColorScheme(
     errorContainer = Color(0xFF93000A),
     onError = Color(0xFF690005),
     onErrorContainer = Color(0xFFFFDAD6),
-    background = Color(0xFF081429), // Aurora navy (home background top)
+    background = Color(0xFF091326), // Aurora navy (home background top)
     onBackground = Color(0xFFE3EEF4),
     surface = Color(0xFF0B1A2C),
     onSurface = Color(0xFFE3EEF4),
     surfaceVariant = Color(0xFF1E3446),
-    onSurfaceVariant = Color(0xFFA6BFD3),
+    onSurfaceVariant = Color(0xFFB9CDE0),
     outline = Color(0xFF6F8CA2),
     outlineVariant = Color(0xFF2A4256),
     inverseSurface = Color(0xFFE3EEF4),
     inverseOnSurface = Color(0xFF142B3A),
     inversePrimary = Color(0xFF007A7A),
     scrim = Color(0xFF000000),
-    surfaceTint = Color(0xFF00C9C8),
+    surfaceTint = Color(0xFF32D6C5),
     surfaceContainerLowest = Color(0xFF050E1D),
     surfaceContainerLow = Color(0xFF0E1F33),
     surfaceContainer = Color(0xFF12253A),
@@ -124,8 +124,8 @@ private val AmoledColor = DarkColor.copy(
 // Semantic Colors (HAMIN: brand accents instead of the inherited orange)
 val colorPing = Color(0xFF12B886) // Green
 val colorPingRed = Color(0xFFFF4D6D) // Red
-val colorConfigType = Color(0xFF38A8FF) // Sky Blue
-val colorFabActive = Color(0xFF00C9C8) // Turquoise
+val colorConfigType = Color(0xFF68B9FF) // Sky Blue
+val colorFabActive = Color(0xFF32D6C5) // Turquoise
 val colorFabInactiveLight = Color(0xFF9CB0BD) // Gray-blue
 val colorFabInactiveDark = Color(0xFF4A6070) // Dark gray-blue
 val dividerColorLight = Color(0xFFD5E3EA)
@@ -133,7 +133,7 @@ val dividerColorDark = Color(0xFF223748)
 
 object ThemeManager {
     private val _themeMode = MutableStateFlow(
-        MmkvManager.decodeSettingsString(AppConfig.PREF_UI_MODE_NIGHT, "0") ?: "0"
+        MmkvManager.decodeSettingsString(AppConfig.PREF_UI_MODE_NIGHT, "2") ?: "2"
     )
     val themeMode: StateFlow<String> = _themeMode.asStateFlow()
 
@@ -154,7 +154,7 @@ object ThemeManager {
 
     fun refresh() {
         _themeMode.value =
-            MmkvManager.decodeSettingsString(AppConfig.PREF_UI_MODE_NIGHT, "0") ?: "0"
+            MmkvManager.decodeSettingsString(AppConfig.PREF_UI_MODE_NIGHT, "2") ?: "2"
         _dynamicColorEnabled.value =
             MmkvManager.decodeSettingsBool(AppConfig.PREF_DYNAMIC_COLOR, false)
     }
@@ -210,8 +210,10 @@ fun AppTheme(
             val activity = view.context as? Activity ?: return@SideEffect
             val window = activity.window
             WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = !darkTheme
-                isAppearanceLightNavigationBars = !darkTheme
+                // The five-tab Aurora shell has its own dark surface even in explicit light mode.
+                val darkSurface = darkTheme || activity is com.v2ray.ang.ui.mobile.main.MainActivity
+                isAppearanceLightStatusBars = !darkSurface
+                isAppearanceLightNavigationBars = !darkSurface
             }
         }
     }

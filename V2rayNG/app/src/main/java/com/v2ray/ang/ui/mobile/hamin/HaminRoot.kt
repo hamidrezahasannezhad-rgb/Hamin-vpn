@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -77,15 +76,15 @@ fun HaminRoot(
 
     BackHandler(enabled = tab != HaminTab.Home) { tabName = HaminTab.Home.name }
 
-    val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val contentPadding = PaddingValues(bottom = navInset + 88.dp)
+    // Measure the bar (including gesture / three-button insets) outside the scroll viewport.
+    val contentPadding = PaddingValues(bottom = 8.dp)
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(HaminColors.backgroundBrush)
     ) {
-        Crossfade(targetState = tab, animationSpec = tween(180), label = "hamin-tab") { current ->
+        Crossfade(targetState = tab, modifier = Modifier.weight(1f).fillMaxWidth(), animationSpec = tween(180), label = "hamin-tab") { current ->
             stateHolder.SaveableStateProvider(current.name) {
                 when (current) {
                     HaminTab.Home -> AuroraHomeScreen(
@@ -142,8 +141,7 @@ fun HaminRoot(
 
         HaminBottomBar(
             selected = tab,
-            onSelect = { tabName = it.name },
-            modifier = Modifier.align(Alignment.BottomCenter)
+            onSelect = { tabName = it.name }
         )
 
         if (showImport) {

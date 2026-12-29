@@ -162,6 +162,7 @@ class MainViewModel(
     private val pendingTestResults = linkedMapOf<String, Long>()
 
     private val testRequests = MainTestRequests()
+    private var exitRequestGuid: String? = null
     private var bulkTestJob: Job? = null
 
     /** HAMIN: every config across subscriptions, for the Servers tab, the Home card and the map; read on demand. */
@@ -227,7 +228,9 @@ class MainViewModel(
             is MainServiceEvent.MeasureDelayResult -> {
                 // PattNG: the delay, then the IP lookup, of this request only; a late reply to an older one changes nothing.
                 if (!uiState.value.isRunning || !testRequests.answerCurrent(event.requestId)) return
+                val testedGuid = exitRequestGuid
                 _uiState.update {
+                    if (!it.isRunning || it.selectedGuid != testedGuid) return@update it
                     it.copy(
                         isTesting = testRequests.isTesting,
                         status = MainStatus.ConnectionTest(event.result),
@@ -631,11 +634,13 @@ class MainViewModel(
                 groupServerFlows.keys.removeAll { it !in validIds }
                 groupLoadMutexes.keys.removeAll { it !in validIds }
 
+                val selectedServer = getSelectServer()
                 _uiState.update {
                     it.copy(
                         groups = groups,
                         selectedGroupId = selectedGroup,
-                        selectedGuid = getSelectServer(),
+                        selectedGuid = selectedServer,
+                        lastConnectionTest = if (it.selectedGuid == selectedServer) it.lastConnectionTest else null,
                     )
                 }
                 groups.forEach { mutableServerGroupState(it.id) }
@@ -943,15 +948,24 @@ class MainViewModel(
 
     fun updateSelectedGuid(guid: String) {
         setSelectServer(guid)
-        _uiState.update {
-            // HAMIN: an exit IP looked up for another server no longer applies.
-            if (it.selectedGuid == guid) it.copy(selectedGuid = guid)
-            else it.copy(selectedGuid = guid, lastConnectionTest = null)
-        }
+        applySelectedGuid(guid)
     }
 
     fun refreshSelectedGuid() {
-        _uiState.update { it.copy(selectedGuid = getSelectServer()) }
+        applySelectedGuid(getSelectServer())
+    }
+
+    private fun applySelectedGuid(guid: String?) {
+        if (guid == uiState.value.selectedGuid) return
+        testRequests.invalidateCurrent()
+        _uiState.update {
+            it.copy(
+                selectedGuid = guid,
+                lastConnectionTest = null,
+                isTesting = testRequests.isTesting,
+                status = if (it.isRunning) MainStatus.Connected else MainStatus.Disconnected,
+            )
+        }
     }
 
     fun removeServerAndRefresh(guid: String) {
@@ -1128,6 +1142,7 @@ class MainViewModel(
 
     fun testCurrentServerRealPing() {
         if (!uiState.value.isRunning) return
+        exitRequestGuid = uiState.value.selectedGuid
         val requestId = testRequests.beginCurrent()
         _uiState.update { it.copy(isTesting = true, status = MainStatus.Testing) }
         testCurrentServerRealPingService(requestId)
@@ -1176,7 +1191,7 @@ class MainViewModel(
                 isTesting = testRequests.isTesting,
                 status = runningStatus(state.status, state.isRunning, running, clearTestingText),
                 // HAMIN: an exit IP belongs to one connection; a stop, or a fresh start, forgets it.
-                lastConnectionTest = if (!running || (running && !state.isRunning)) null else state.lastConnectionTest,
+                lastConnectionTest = if (!running || !state.isRunning || clearTestingText) null else state.lastConnectionTest,
             )
         }
     }

@@ -9,8 +9,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,7 +65,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -110,7 +107,6 @@ import com.v2ray.ang.vm.MainViewModel
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -121,14 +117,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private enum class AuroraConnectionState { Disconnected, Connecting, Connected }
-
-/** HAMIN: an ISO code as the map knows it, from an IP-info "country" value (a code, or a full English name). */
-internal fun normalizeCountry(value: String?): String? {
-    val v = value?.trim().orEmpty()
-    if (v.isEmpty()) return null
-    if (v.length == 2 && v.all { it.isLetter() }) return v.lowercase(Locale.ROOT).let { if (it == "uk") "gb" else it }
-    return CountryResolver.nameCodes(v).singleOrNull()
-}
 
 @Composable
 private fun rememberIsResumed(): Boolean {
@@ -193,9 +181,6 @@ private fun rememberMapBitmap(theme: AuroraTheme): ImageBitmap {
     }
 }
 
-/** Countries that have configs, with counts and the best health among them, for the map and its chips. */
-private data class CountryGroup(val code: String, val total: Int, val available: Int, val failed: Int)
-
 /** Reference-frame position of a country on the dotted map (same projection the map image uses). */
 private fun refPoint(country: AuroraCountry): Offset =
     Offset(190f + 1.18f * country.longitude, 135f - 1.18f * country.latitude)
@@ -249,11 +234,11 @@ fun AuroraHomeScreen(
     val animTime = rememberAuroraClock(active = clockActive, reducedMotion = reducedMotion)
 
     // Exit: only from the current-server test through the tunnel (delay, then IP lookup).
-    val exitTest = uiState.lastConnectionTest
-    val exitCode = if (isRunning) normalizeCountry(exitTest?.country) else null
-    val exitIp = if (isRunning) exitTest?.ipAddress else null
+    val exitTest = uiState.lastConnectionTest?.takeIf { connectionState == AuroraConnectionState.Connected }
+    val exitIp = exitTest?.takeIf { it.delayMillis >= 0 }?.ipAddress?.takeIf { it.isNotBlank() }
+    val exitCode = measuredExitCountry(connectionState == AuroraConnectionState.Connected, exitIp, exitTest?.country)
     // Run that test once per connection, so the exit is real rather than assumed from the server's name.
-    LaunchedEffect(connectionState == AuroraConnectionState.Connected, uiState.selectedGuid) {
+    LaunchedEffect(connectionState, uiState.selectedGuid, uiState.isTesting, uiState.lastConnectionTest == null) {
         if (connectionState == AuroraConnectionState.Connected && uiState.lastConnectionTest == null) {
             delay(1500L)
             if (mainViewModel.uiState.value.isRunning && mainViewModel.uiState.value.lastConnectionTest == null &&
@@ -272,21 +257,6 @@ fun AuroraHomeScreen(
     var showOriginConsent by remember { mutableStateOf(false) }
 
     var showServerPicker by remember { mutableStateOf(false) }
-    var countrySheet by rememberSaveable { mutableStateOf("") }
-
-    val countryGroups = remember(catalog.entries, catalog.testing) {
-        catalog.entries.filter { it.countryCode != null }
-            .groupBy { it.countryCode!! }
-            .map { (code, list) ->
-                CountryGroup(
-                    code = code,
-                    total = list.size,
-                    available = list.count { it.health(catalog.testing) == ConfigHealth.Available },
-                    failed = list.count { it.health(catalog.testing) == ConfigHealth.Failed },
-                )
-            }
-            .sortedByDescending { it.total }
-    }
     val countryByCode = remember { AuroraMapData.countries.associateBy { it.code } }
     val originCountry = countryByCode[originCode.ifEmpty { null }]
     val exitCountry = exitCode?.let { countryByCode[it] }
@@ -449,30 +419,6 @@ fun AuroraHomeScreen(
         }
     }
 
-    if (countrySheet.isNotEmpty()) {
-        val code = countrySheet
-        ModalBottomSheet(
-            onDismissRequest = { countrySheet = "" },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = HaminColors.SheetBackground,
-        ) {
-            CountrySheet(
-                code = code,
-                entries = catalog.entries.filter { it.countryCode == code },
-                testing = catalog.testing,
-                selectedGuid = uiState.selectedGuid,
-                isRunning = isRunning,
-                onSelect = { guid -> if (guid != uiState.selectedGuid) onAction(MainAction.SelectServer(guid)) },
-                onConnect = { guid ->
-                    if (guid != uiState.selectedGuid) onAction(MainAction.SelectServer(guid))
-                    if (!isRunning) onAction(MainAction.ToggleService)
-                    countrySheet = ""
-                },
-                onTestAll = { guids -> mainViewModel.testServers(guids, onlyTcp = false) },
-            )
-        }
-    }
-
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -516,18 +462,16 @@ fun AuroraHomeScreen(
                 }
             }
 
-            // Map: countries that have configs, origin (only after a check) and exit (only after the tunnel test).
+            // The map represents this connection only. Country browsing lives in Servers.
             AuroraMap(
                 theme = theme,
                 origin = originCountry,
                 dest = exitCountry,
                 destFlag = exitFlag,
-                markers = countryGroups.mapNotNull { g -> countryByCode[g.code]?.let { it to g } },
                 animTimeMs = animTime,
                 reducedMotion = reducedMotion,
                 routeAlpha = routeAlpha.value,
                 flagAlpha = flagAlpha.value,
-                onTapCountry = { code -> countrySheet = code },
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(AuroraMapData.REF_WIDTH / AuroraMapData.REF_HEIGHT)
@@ -577,36 +521,23 @@ fun AuroraHomeScreen(
             }
             Text(
                 text = stringResource(R.string.hamin_map_disclaimer),
-                color = theme.secondaryText.copy(alpha = 0.6f),
+                color = theme.secondaryText.copy(alpha = 0.82f),
                 fontSize = 10.sp,
                 modifier = Modifier.padding(horizontal = theme.horizontalMargin, vertical = 2.dp)
             )
-            if (countryGroups.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = theme.horizontalMargin, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    countryGroups.forEach { g ->
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(HaminColors.Glass)
-                                .border(1.dp, HaminColors.GlassBorder, RoundedCornerShape(50))
-                                .clickable { countrySheet = g.code }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            FlagBadge(g.code, width = 20.dp, height = 14.dp)
-                            Spacer(Modifier.width(6.dp))
-                            Text("${g.total}", color = Color.White, fontSize = 12.sp)
-                        }
-                    }
-                }
+            val declared = selectedEntry?.countryCode
+            if (declared != null && exitCode != null && declared != exitCode) {
+                Text(
+                    text = stringResource(
+                        R.string.hamin_exit_mismatch,
+                        CountryResolver.displayName(declared),
+                        CountryResolver.displayName(exitCode)
+                    ),
+                    modifier = Modifier.padding(horizontal = theme.horizontalMargin, vertical = 4.dp),
+                    color = HaminColors.Warning,
+                    fontSize = 12.sp
+                )
             }
-
             Spacer(Modifier.height(4.dp))
 
             // Connect button with glass H and halo
@@ -725,7 +656,7 @@ fun AuroraHomeScreen(
                             color = Color.White,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 2,
+                            maxLines = 3,
                             overflow = TextOverflow.Ellipsis
                         )
                         if (selectedEntry != null && selectedEntry.subscriptionName.isNotBlank()) {
@@ -799,7 +730,7 @@ fun AuroraHomeScreen(
                         else -> {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (exitFlag != null || exitCode != null) {
-                                    FlagBadge(exitCode, width = 26.dp, height = 17.dp)
+                                    FlagBadge(exitCode, width = 34.dp, height = 22.dp)
                                     Spacer(Modifier.width(8.dp))
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
@@ -824,19 +755,6 @@ fun AuroraHomeScreen(
                                         fontSize = 13.sp
                                     )
                                 }
-                            }
-                            val declared = selectedEntry?.countryCode
-                            if (declared != null && exitCode != null && declared != exitCode) {
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = stringResource(
-                                        R.string.hamin_exit_mismatch,
-                                        CountryResolver.displayName(declared),
-                                        CountryResolver.displayName(exitCode)
-                                    ),
-                                    color = HaminColors.Warning,
-                                    fontSize = 11.sp
-                                )
                             }
                         }
                     }
@@ -944,7 +862,7 @@ private fun SheetServerRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (entry.countryCode != null) {
-            FlagBadge(entry.countryCode, width = 24.dp, height = 16.dp)
+            FlagBadge(entry.countryCode, width = 34.dp, height = 22.dp)
             Spacer(Modifier.width(10.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
@@ -961,6 +879,55 @@ private fun SheetServerRow(
             Text(pingText(entry, health), color = healthColor(health), fontSize = 12.sp)
         }
         trailing()
+    }
+}
+
+/** Keep country-level testing and best-server selection off the home map. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ServerCountryMenu(mainViewModel: MainViewModel, onAction: (MainAction) -> Unit) {
+    val catalog by mainViewModel.catalogState.collectAsStateWithLifecycle()
+    val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
+    val isRunning = uiState.isRunning
+    var expanded by remember { mutableStateOf(false) }
+    var countrySheet by rememberSaveable { mutableStateOf("") }
+    val codes = remember(catalog.entries) { catalog.entries.mapNotNull { it.countryCode }.distinct().sorted() }
+    if (codes.isNotEmpty()) {
+        Box {
+            HaminChip(stringResource(R.string.hamin_sort_country), selected = expanded) { expanded = true }
+            androidx.compose.material3.DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                codes.forEach { code ->
+                    androidx.compose.material3.DropdownMenuItem(
+                        leadingIcon = { FlagBadge(code, width = 36.dp, height = 24.dp) },
+                        text = { Text(CountryResolver.displayName(code)) },
+                        onClick = { expanded = false; countrySheet = code }
+                    )
+                }
+            }
+        }
+    }
+    if (countrySheet.isNotEmpty()) {
+        val code = countrySheet
+        ModalBottomSheet(
+            onDismissRequest = { countrySheet = "" },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = HaminColors.SheetBackground,
+        ) {
+            CountrySheet(
+                code = code,
+                entries = catalog.entries.filter { it.countryCode == code },
+                testing = catalog.testing,
+                selectedGuid = uiState.selectedGuid,
+                isRunning = isRunning,
+                onSelect = { guid -> if (guid != uiState.selectedGuid) onAction(MainAction.SelectServer(guid)) },
+                onConnect = { guid ->
+                    if (guid != uiState.selectedGuid) onAction(MainAction.SelectServer(guid))
+                    if (!isRunning) onAction(MainAction.ToggleService)
+                    countrySheet = ""
+                },
+                onTestAll = { guids -> mainViewModel.testServers(guids, onlyTcp = false) },
+            )
+        }
     }
 }
 
@@ -1042,31 +1009,14 @@ private fun AuroraMap(
     origin: AuroraCountry?,
     dest: AuroraCountry?,
     destFlag: ImageBitmap?,
-    markers: List<Pair<AuroraCountry, CountryGroup>>,
     animTimeMs: Long,
     reducedMotion: Boolean,
     routeAlpha: Float,
     flagAlpha: Float,
-    onTapCountry: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val mapBitmap = rememberMapBitmap(theme)
-    Canvas(
-        modifier = modifier.pointerInput(markers) {
-            detectTapGestures { tap ->
-                val scale = size.width / AuroraMapData.REF_WIDTH
-                // Nearest country that has configs, within ~18 reference px; a tap elsewhere selects nothing.
-                val hit = markers.minByOrNull { (c, _) ->
-                    val p = refPoint(c)
-                    hypot(p.x * scale - tap.x, p.y * scale - tap.y)
-                }
-                if (hit != null) {
-                    val p = refPoint(hit.first)
-                    if (hypot(p.x * scale - tap.x, p.y * scale - tap.y) <= 18f * scale) onTapCountry(hit.first.code)
-                }
-            }
-        }
-    ) {
+    Canvas(modifier = modifier) {
         val scale = size.width / AuroraMapData.REF_WIDTH
         drawImage(
             image = mapBitmap,
@@ -1074,25 +1024,12 @@ private fun AuroraMap(
         )
         fun point(country: AuroraCountry): Offset = refPoint(country) * scale
 
-        // Countries that have configs: size by count, color by real health.
-        markers.forEach { (country, group) ->
-            val p = point(country)
-            val color = when {
-                group.available > 0 -> healthColor(ConfigHealth.Available)
-                group.failed == group.total -> healthColor(ConfigHealth.Failed)
-                else -> theme.accentSoft
-            }
-            val r = (2.6f + min(group.total, 40) * 0.12f) * scale
-            drawCircle(color = color.copy(alpha = 0.22f), radius = r * 2.2f, center = p)
-            drawCircle(color = color.copy(alpha = 0.9f), radius = r, center = p)
-        }
-
         var lightT = 0f
         if (origin != null && dest != null && origin.code != dest.code) {
             val p0 = point(origin)
             val p1 = point(dest)
             val midX = (p0.x + p1.x) / 2f
-            val midY = min(p0.y, p1.y) - abs(p1.x - p0.x) * 0.45f
+            val midY = (min(p0.y, p1.y) - abs(p1.x - p0.x) * 0.36f).coerceAtLeast(8f * scale)
             val alpha = routeAlpha
             val path = Path().apply {
                 moveTo(p0.x, p0.y)
@@ -1103,9 +1040,7 @@ private fun AuroraMap(
             drawCircle(color = theme.accent.copy(alpha = 0.9f * alpha), radius = 4.5f * scale, center = p0)
             drawCircle(color = theme.warm.copy(alpha = 0.9f * alpha), radius = 4.0f * scale, center = p1)
 
-            val half = theme.motion.lightTravelMs.toFloat()
-            val cycle = ((animTimeMs % (theme.motion.lightTravelMs * 2L)) / half).coerceIn(0f, 2f)
-            lightT = if (cycle <= 1f) cycle else 2f - cycle
+            lightT = if (reducedMotion) 0.5f else (animTimeMs % theme.motion.lightTravelMs) / theme.motion.lightTravelMs.toFloat()
             val inv = 1f - lightT
             val lx = inv * inv * p0.x + 2f * inv * lightT * midX + lightT * lightT * p1.x
             val ly = inv * inv * p0.y + 2f * inv * lightT * midY + lightT * lightT * p1.y
@@ -1114,16 +1049,18 @@ private fun AuroraMap(
         } else if (origin != null) {
             drawCircle(color = theme.accent.copy(alpha = 0.9f), radius = 4.5f * scale, center = point(origin))
         }
-
+        if (dest != null && (origin == null || origin.code == dest.code)) {
+            drawCircle(color = theme.warm, radius = 4.5f * scale, center = point(dest))
+        }
         if (dest != null && destFlag != null) {
             val p = point(dest)
-            val flagW = 50.4f * scale
-            val flagH = 29.4f * scale
+            val flagW = 55.2f * scale
+            val flagH = 32.2f * scale
             val poleH = flagH + 8f * scale
             val openLeft = p.x > size.width - flagW - 16f * scale
             val poleX = p.x
             val baseY = p.y
-            val topY = baseY - poleH
+            val topY = (baseY - poleH).coerceAtLeast(5f * scale)
             val xStart = if (openLeft) poleX - flagW else poleX
             val nearDest = if (origin != null) ((lightT - 0.86f) / 0.14f).coerceIn(0f, 1f) else 0f
             val amplitude = (theme.motion.flagAmplitude + (theme.motion.flagAmplitudePeak - theme.motion.flagAmplitude) * nearDest) * scale
