@@ -13,6 +13,8 @@ data class NetworkObservation(
     val latencyMillis: Int?,
     val outageSeconds: Int,
     val observedAtMillis: Long,
+    /** Real tunnel throughput seen in the sample window; null when not measured. */
+    val throughputKbps: Int? = null,
 )
 
 data class MemoryQuery(
@@ -33,11 +35,20 @@ data class MemoryCandidate(
     val effectiveLatencyMillis: Int?,
     val ageMillis: Long,
     val needsRevalidation: Boolean,
+    val throughputKbps: Int? = null,
+    /** True when its real throughput is far below the best known route; it is ranked after every other route. */
+    val slowRealTraffic: Boolean = false,
 )
 
 object NetworkMemory {
     const val DEFAULT_TTL_MILLIS = 7L * 24 * 3600 * 1000
     const val MAX_OUTAGE_SECONDS = 120
+
+    /** Throughput is compared only between routes that each carried at least this much real traffic. */
+    const val MIN_COMPARABLE_KBPS = 256
+
+    /** A route below this share of the best route's real throughput is demoted whatever its delay. */
+    const val SLOW_ROUTE_RATIO = 0.25
 
     fun dayPart(hourOfDay: Int): DayPart = when (hourOfDay.coerceIn(0, 23)) {
         in 6..11 -> DayPart.MORNING
@@ -65,7 +76,7 @@ object NetworkMemory {
             if (o.successCount + o.failCount <= 0) continue
             grouped.getOrPut(o.profileId) { ArrayList() }.add(o)
         }
-        return grouped.map { (profileId, list) ->
+        val ranked = grouped.map { (profileId, list) ->
             val successes = list.sumOf { it.successCount }
             val fails = list.sumOf { it.failCount }
             val samples = successes + fails
@@ -73,9 +84,14 @@ object NetworkMemory {
             val latency = list.mapNotNull { it.latencyMillis }.takeIf { it.isNotEmpty() }?.average()?.toInt()
             val outage = list.sumOf { it.outageSeconds.coerceAtLeast(0) }
             val age = query.nowMillis - list.maxOf { it.observedAtMillis }
+            val kbpsValues = list.mapNotNull { it.throughputKbps?.takeIf { v -> v > 0 } }.sorted()
+            val kbps = if (kbpsValues.isEmpty()) null else kbpsValues[kbpsValues.size / 2]
+            // Real throughput adds up to 20 points on a log scale (100 Mbps reference); unknown adds nothing.
+            val throughputPart = kbps?.let { 20.0 * (Math.log10(1.0 + it) / 5.0).coerceAtMost(1.0) } ?: 0.0
             val score = 100.0 * ratio -
                 outage.coerceAtMost(600) / 6.0 -
                 (latency ?: 1000) / 50.0 +
+                throughputPart +
                 if (age < 24 * 3600 * 1000L) 5.0 else 0.0
             MemoryCandidate(
                 profileId = profileId,
@@ -84,7 +100,17 @@ object NetworkMemory {
                 effectiveLatencyMillis = latency,
                 ageMillis = age,
                 needsRevalidation = age > 24 * 3600 * 1000L || outage > MAX_OUTAGE_SECONDS,
+                throughputKbps = kbps,
             )
-        }.sortedWith(compareByDescending<MemoryCandidate> { it.score }.thenBy { it.profileId })
+        }
+        // A lower delay never lifts a route above others when its real throughput is far below the best route.
+        val bestKbps = ranked.mapNotNull { it.throughputKbps }.filter { it >= MIN_COMPARABLE_KBPS }.maxOrNull()
+        val marked = if (bestKbps == null) ranked else ranked.map { c ->
+            val k = c.throughputKbps
+            c.copy(slowRealTraffic = k != null && k < bestKbps * SLOW_ROUTE_RATIO)
+        }
+        return marked.sortedWith(
+            compareBy<MemoryCandidate> { it.slowRealTraffic }.thenByDescending { it.score }.thenBy { it.profileId },
+        )
     }
 }

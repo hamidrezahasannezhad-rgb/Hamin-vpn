@@ -28,6 +28,9 @@ enum class DecisionReason {
     BASELINE_UNVERIFIED,
     CANDIDATE_FAILED,
     MORE_SAMPLES_NEEDED,
+
+    /** The score went up (for example a lower delay) but real throughput or real delay got far worse. */
+    SLOWER_REAL_TRAFFIC,
 }
 
 data class TrialDecision(
@@ -49,22 +52,68 @@ object LabEngine {
     /** Reference throughput for the log scale: 100 Mbps. */
     const val THROUGHPUT_REF_KBPS = 100_000.0
 
+    /** Real throughput below this is treated as too little traffic to compare two routes by speed. */
+    const val MIN_COMPARABLE_KBPS = 256
+
+    /** A candidate whose measured throughput is below this share of the current one is never kept. */
+    const val MIN_THROUGHPUT_RATIO = 0.5
+
+    /** A candidate whose real delay exceeds current * ratio + slack is never kept. */
+    const val MAX_REAL_DELAY_RATIO = 2.0
+    const val REAL_DELAY_SLACK_MILLIS = 200
+
+    /** Weights of the score parts; they add up to 100. */
+    const val W_SUCCESS = 40.0
+    const val W_LATENCY = 15.0
+    const val W_JITTER = 10.0
+    const val W_OUTAGE = 10.0
+    const val W_THROUGHPUT = 25.0
+
     /**
      * Local ranking score from measured values; null when the measurement is not verified yet.
-     * Parts: success 50, latency 15, jitter 10, outage 10, measured throughput 15. Throughput uses a log scale so
-     * doubling speed matters less at high speed; unknown throughput counts as zero and never adds score.
+     * [LabMeasurement.latencyMillis] is the real-connect delay through the tunnel, not an ICMP/TCP ping.
+     * Throughput uses a log scale so doubling speed matters less at high speed; unknown throughput counts as zero and
+     * never adds score, so a route with only a good delay cannot beat a route with proven real traffic.
+     *
+     * Unknown jitter (too few samples) is neutral: the jitter part is left out and the other parts are scaled back
+     * to 100, so it is neither a perfect value (0 ms) nor the worst one.
      */
     fun score(m: LabMeasurement): Double? {
         if (!m.dataVerified || m.samples < MIN_SAMPLES) return null
         val latency = m.latencyMillis ?: return null
-        val jitter = m.jitterMillis ?: latency
-        val successPart = 50.0 * m.successRatio
-        val latencyPart = 15.0 * (1.0 - (latency.coerceAtLeast(0) / 1500.0).coerceAtMost(1.0))
-        val jitterPart = 10.0 * (1.0 - (jitter.coerceAtLeast(0) / 500.0).coerceAtMost(1.0))
-        val outagePart = 10.0 * (1.0 - (m.outageSeconds.coerceAtLeast(0) / 120.0).coerceAtMost(1.0))
+        val successPart = W_SUCCESS * m.successRatio
+        val latencyPart = W_LATENCY * (1.0 - (latency.coerceAtLeast(0) / 1500.0).coerceAtMost(1.0))
+        val outagePart = W_OUTAGE * (1.0 - (m.outageSeconds.coerceAtLeast(0) / 120.0).coerceAtMost(1.0))
         val throughputKbps = (m.throughputKbps ?: 0).coerceAtLeast(0).toDouble()
-        val throughputPart = 15.0 * (Math.log10(1.0 + throughputKbps) / Math.log10(1.0 + THROUGHPUT_REF_KBPS))
-        return successPart + latencyPart + jitterPart + outagePart + throughputPart
+        val throughputPart = W_THROUGHPUT * (Math.log10(1.0 + throughputKbps) / Math.log10(1.0 + THROUGHPUT_REF_KBPS)).coerceAtMost(1.0)
+        val jitter = m.jitterMillis
+        return if (jitter != null && jitter >= 0) {
+            val jitterPart = W_JITTER * (1.0 - (jitter / 500.0).coerceAtMost(1.0))
+            successPart + latencyPart + jitterPart + outagePart + throughputPart
+        } else {
+            (successPart + latencyPart + outagePart + throughputPart) * 100.0 / (100.0 - W_JITTER)
+        }
+    }
+
+    /**
+     * Guard against a route that only looks better: true when [candidate] moved far less real traffic than
+     * [baseline], or its real delay is far worse. Throughput is compared only when both are measured and the baseline
+     * carried enough traffic to compare.
+     */
+    fun isSlowerRealTraffic(baseline: LabMeasurement, candidate: LabMeasurement): Boolean {
+        val baseKbps = baseline.throughputKbps
+        val candKbps = candidate.throughputKbps
+        if (baseKbps != null && baseKbps >= MIN_COMPARABLE_KBPS) {
+            if (candKbps == null || candKbps < baseKbps * MIN_THROUGHPUT_RATIO) return true
+        }
+        val baseDelay = baseline.latencyMillis
+        val candDelay = candidate.latencyMillis
+        if (baseDelay != null && candDelay != null && baseDelay >= 0 &&
+            candDelay > baseDelay * MAX_REAL_DELAY_RATIO + REAL_DELAY_SLACK_MILLIS
+        ) {
+            return true
+        }
+        return false
     }
 
     fun decide(baseline: LabMeasurement, candidate: LabMeasurement): TrialDecision {
@@ -81,6 +130,10 @@ object LabEngine {
         val after = score(candidate)
         if (after == null) {
             return TrialDecision(DecisionAction.ROLLBACK, DecisionReason.CANDIDATE_FAILED, before, null)
+        }
+        // Checked before the score: a route that moves far less real traffic is never kept for a better delay.
+        if (isSlowerRealTraffic(baseline, candidate)) {
+            return TrialDecision(DecisionAction.ROLLBACK, DecisionReason.SLOWER_REAL_TRAFFIC, before, after)
         }
         return if (after >= before * (1.0 + MIN_IMPROVEMENT_RATIO)) {
             TrialDecision(DecisionAction.KEEP, DecisionReason.IMPROVED, before, after)

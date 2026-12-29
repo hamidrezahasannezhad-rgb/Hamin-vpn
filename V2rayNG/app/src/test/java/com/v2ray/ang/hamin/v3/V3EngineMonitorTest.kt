@@ -30,6 +30,7 @@ class V3EngineMonitorTest {
         exitIp: String? = "198.51.100.7",
         exitCountry: String? = "IR",
         profileId: String? = "p1",
+        windowMillis: Long? = 20_000L,
     ) = EngineSample(
         running = running,
         latencyMillis = latency,
@@ -44,11 +45,12 @@ class V3EngineMonitorTest {
         profileId = profileId,
         networkKey = "wifi",
         hourOfDay = 9,
+        windowMillis = windowMillis,
     )
 
-    @Test fun latencySuccessWithZeroTunnelBytesIsConnectedNoData() {
+    @Test fun latencySuccessWithUplinkButNoDownlinkIsConnectedNoData() {
         val monitor = V3EngineMonitor(config)
-        val tick = monitor.onSample(sample(bytesUp = 0, bytesDown = 0), candidates, 1_000L)
+        val tick = monitor.onSample(sample(bytesUp = 4096, bytesDown = 0), candidates, 1_000L)
         assertEquals(HealthState.CONNECTED_NO_DATA, tick.assessment.state)
         assertEquals("data", tick.assessment.failedStage)
         assertTrue(tick.failover is FailoverDecision.NotConfirmed)
@@ -59,7 +61,7 @@ class V3EngineMonitorTest {
 
     @Test fun noDataOrDisconnectTriggersFailoverOnlyAfterConfirmation() {
         val monitor = V3EngineMonitor(config)
-        val bad = sample(bytesUp = 0, bytesDown = 0)
+        val bad = sample(bytesUp = 4096, bytesDown = 0)
         val first = monitor.onSample(bad, candidates, 1_000L)
         assertTrue(first.failover is FailoverDecision.NotConfirmed)
         val second = monitor.onSample(bad, candidates, 2_000L)

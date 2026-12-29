@@ -5,12 +5,15 @@ import com.v2ray.ang.hamin.v3.failover.FailoverDecision
 import com.v2ray.ang.hamin.v3.failover.FailoverPolicy
 import com.v2ray.ang.hamin.v3.failover.FailoverState
 import com.v2ray.ang.hamin.v3.health.ConnectionHealth
+import com.v2ray.ang.hamin.v3.health.FlowState
 import com.v2ray.ang.hamin.v3.health.HealthAssessment
 import com.v2ray.ang.hamin.v3.health.HealthState
 import com.v2ray.ang.hamin.v3.health.HealthThresholds
+import com.v2ray.ang.hamin.v3.health.JitterEstimator
 import com.v2ray.ang.hamin.v3.health.StabilityInput
 import com.v2ray.ang.hamin.v3.health.StabilityScore
 import com.v2ray.ang.hamin.v3.health.StabilityScorer
+import com.v2ray.ang.hamin.v3.health.TrafficFlowTracker
 import com.v2ray.ang.hamin.v3.iplock.ExitObservation
 import com.v2ray.ang.hamin.v3.iplock.IpLock
 import com.v2ray.ang.hamin.v3.iplock.IpLockResult
@@ -40,6 +43,8 @@ data class EngineSample(
     val hourOfDay: Int = 0,
     val throughputKbps: Int? = null,
     val outageSeconds: Int = 0,
+    /** Length of the window [bytesUp] and [bytesDown] cover; null means the time since the previous sample. */
+    val windowMillis: Long? = null,
 )
 
 data class MonitorTick(
@@ -49,6 +54,9 @@ data class MonitorTick(
     val switchToProfileId: String?,
     val ipLock: IpLockResult?,
     val observation: NetworkObservation?,
+    val flow: FlowState = FlowState.UNKNOWN,
+    /** Jitter from the session's latency samples; null while there are too few to know it. */
+    val jitterMillis: Int? = null,
 )
 
 /**
@@ -60,6 +68,7 @@ class V3EngineMonitor(
     private val failoverConfig: FailoverConfig = FailoverConfig(),
     private val thresholds: HealthThresholds = HealthThresholds(),
     private val maxHistory: Int = 60,
+    private val flowTracker: TrafficFlowTracker = TrafficFlowTracker(),
 ) {
     private var failoverState = FailoverState()
     private var ipLockState = IpLockState()
@@ -87,6 +96,7 @@ class V3EngineMonitor(
         lastJitter = null
         sampleCount = 0
         disconnectCount = 0
+        flowTracker.reset()
     }
 
     fun currentProfileId(): String? = currentProfileId
@@ -100,19 +110,33 @@ class V3EngineMonitor(
         }
 
         val latencyOk = sample.running && sample.latencyMillis != null && sample.latencyMillis >= 0
+        val flow = if (sample.running) {
+            flowTracker.onWindow(sample.bytesUp, sample.bytesDown, nowMillis, sample.windowMillis)
+        } else {
+            flowTracker.reset()
+            FlowState.UNKNOWN
+        }
         val probe = ConnectionHealth.buildProbe(
             latencyTestPassed = if (sample.running) latencyOk else false,
             tunnelUp = sample.running,
             dnsResolved = if (sample.running) sample.dnsResolved else null,
             bytesUp = sample.bytesUp,
             bytesDown = sample.bytesDown,
+            flow = flow,
         )
         val samples = sample.successCount.coerceAtLeast(0) + sample.failCount.coerceAtLeast(0)
         val ratio = if (samples > 0) sample.successCount.coerceAtLeast(0).toDouble() / samples else null
+        // Jitter from this session's samples, including the current one; unknown (null) with too few samples.
+        val sessionLatencies = if (sample.running && runningSession) {
+            latencies.toList() + listOfNotNull(sample.latencyMillis?.takeIf { it >= 0 })
+        } else {
+            listOfNotNull(sample.latencyMillis?.takeIf { it >= 0 })
+        }
+        val knownJitter = sample.jitterMillis?.takeIf { it >= 0 } ?: JitterEstimator.estimate(sessionLatencies)
         val assessment = ConnectionHealth.assess(
             probe = probe,
             latencyMillis = sample.latencyMillis?.takeIf { it >= 0 },
-            jitterMillis = sample.jitterMillis,
+            jitterMillis = knownJitter,
             successRatio = ratio,
             thresholds = thresholds,
         )
@@ -151,7 +175,8 @@ class V3EngineMonitor(
                 0.0
             }
             val averageLatency = if (latencies.isEmpty()) 0 else latencies.average().toInt()
-            val jitter = lastJitter ?: if (latencies.size > 1) latencies.max() - latencies.min() else 0
+            // Unknown jitter stays null; StabilityScorer treats it as neutral, never as 0 ms.
+            val jitter = lastJitter ?: JitterEstimator.estimate(latencies.toList())
             val uptimeSeconds = ((nowMillis - (sessionStartMillis ?: nowMillis)) / 1000L).coerceAtLeast(0L)
             StabilityScorer.score(
                 StabilityInput(
@@ -220,6 +245,7 @@ class V3EngineMonitor(
                 latencyMillis = sample.latencyMillis?.takeIf { it >= 0 },
                 outageSeconds = sample.outageSeconds.coerceAtLeast(0),
                 observedAtMillis = nowMillis,
+                throughputKbps = sample.throughputKbps?.takeIf { it >= 0 },
             )
         } else {
             null
@@ -232,6 +258,8 @@ class V3EngineMonitor(
             switchToProfileId = switchTo,
             ipLock = ipLockResult,
             observation = observation,
+            flow = flow,
+            jitterMillis = if (sample.running) (lastJitter ?: JitterEstimator.estimate(latencies.toList())) else null,
         )
     }
 }

@@ -50,7 +50,7 @@ class V3LabAiTest {
         assertEquals(highScore, keep.scoreAfter!!, 1e-9)
         val drop = LabEngine.decide(high, low)
         assertEquals(DecisionAction.ROLLBACK, drop.action)
-        assertEquals(DecisionReason.NO_MEASURABLE_GAIN, drop.reason)
+        assertEquals(DecisionReason.SLOWER_REAL_TRAFFIC, drop.reason)
     }
 
     @Test fun failedOrUnverifiedTrialIsRolledBack() {

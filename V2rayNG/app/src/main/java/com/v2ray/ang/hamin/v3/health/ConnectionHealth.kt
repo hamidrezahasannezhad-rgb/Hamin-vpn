@@ -3,13 +3,88 @@ package com.v2ray.ang.hamin.v3.health
 /** Outcome of one stage of the real-connect check. UNKNOWN means the stage was not measured. */
 enum class StageStatus { OK, FAILED, UNKNOWN }
 
-/** Raw results of the four stages: server reach, tunnel, DNS, real data send and receive. */
+/**
+ * Raw results of the four stages: server reach, tunnel, DNS, real data send and receive. [idle] is true when the
+ * tunnel carried no bytes either way because nothing used it; that is not a data failure.
+ */
 data class RealConnectProbe(
     val serverReachable: StageStatus = StageStatus.UNKNOWN,
     val tunnelUp: StageStatus = StageStatus.UNKNOWN,
     val dns: StageStatus = StageStatus.UNKNOWN,
     val dataTransfer: StageStatus = StageStatus.UNKNOWN,
+    val idle: Boolean = false,
 )
+
+/** Direction of real tunnel traffic over the recent window. */
+enum class FlowState {
+    /** Bytes came back from the tunnel. */
+    FLOWING,
+
+    /** Nothing was sent and nothing came back: the user is simply not using the connection. */
+    IDLE,
+
+    /** Uplink kept growing while downlink stayed flat for at least the stall window: requests get no answer. */
+    SENDING_NO_RESPONSE,
+
+    /** Uplink grows without a response, but not yet for the whole stall window. */
+    SENDING_WAITING,
+
+    /** No counter reading yet. */
+    UNKNOWN,
+}
+
+/**
+ * Tells "sending without receiving" apart from a genuinely idle tunnel. Feed it the real uplink and downlink byte
+ * deltas of each sample window. Uplink-only time adds up across windows and any downlink byte resets it; a window
+ * with no bytes either way neither adds nor resets. Only [FlowState.SENDING_NO_RESPONSE] is unhealthy.
+ */
+class TrafficFlowTracker(
+    private val stallWindowMillis: Long = DEFAULT_STALL_WINDOW_MILLIS,
+    private val minUplinkBytes: Long = DEFAULT_MIN_UPLINK_BYTES,
+) {
+    private var uplinkOnlyMillis = 0L
+    private var lastAtMillis: Long? = null
+    private var state = FlowState.UNKNOWN
+
+    fun reset() {
+        uplinkOnlyMillis = 0L
+        lastAtMillis = null
+        state = FlowState.UNKNOWN
+    }
+
+    fun state(): FlowState = state
+
+    /** [windowMillis] is the length of the window the deltas cover; when null the time since the last call is used. */
+    fun onWindow(upDelta: Long?, downDelta: Long?, nowMillis: Long, windowMillis: Long? = null): FlowState {
+        val span = (windowMillis ?: lastAtMillis?.let { nowMillis - it } ?: 0L).coerceAtLeast(0L)
+        lastAtMillis = nowMillis
+        if (upDelta == null && downDelta == null) {
+            state = FlowState.UNKNOWN
+            return state
+        }
+        val up = (upDelta ?: 0L).coerceAtLeast(0L)
+        val down = (downDelta ?: 0L).coerceAtLeast(0L)
+        state = when {
+            down > 0L -> {
+                uplinkOnlyMillis = 0L
+                FlowState.FLOWING
+            }
+            up >= minUplinkBytes -> {
+                uplinkOnlyMillis += span
+                if (uplinkOnlyMillis >= stallWindowMillis) FlowState.SENDING_NO_RESPONSE else FlowState.SENDING_WAITING
+            }
+            else -> if (uplinkOnlyMillis >= stallWindowMillis) FlowState.SENDING_NO_RESPONSE else FlowState.IDLE
+        }
+        return state
+    }
+
+    companion object {
+        const val DEFAULT_STALL_WINDOW_MILLIS = 20_000L
+
+        /** Below this a window counts as no sending: a lone keepalive is not a request without answer. */
+        const val DEFAULT_MIN_UPLINK_BYTES = 256L
+    }
+}
 
 enum class HealthState { HEALTHY, WEAK, CONNECTED_NO_DATA, DISCONNECTED }
 
@@ -46,6 +121,20 @@ object ConnectionHealth {
         dnsResolved: Boolean?,
         bytesUp: Long?,
         bytesDown: Long?,
+    ): RealConnectProbe = buildProbe(latencyTestPassed, tunnelUp, dnsResolved, bytesUp, bytesDown, flow = null)
+
+    /**
+     * Same as above with the traffic direction over time. [FlowState.IDLE] (both counters flat) is not a failure;
+     * [FlowState.SENDING_NO_RESPONSE] is a data failure even when some earlier window carried bytes.
+     * [FlowState.SENDING_WAITING] is not decided yet and keeps the window result.
+     */
+    fun buildProbe(
+        latencyTestPassed: Boolean?,
+        tunnelUp: Boolean?,
+        dnsResolved: Boolean?,
+        bytesUp: Long?,
+        bytesDown: Long?,
+        flow: FlowState?,
     ): RealConnectProbe = RealConnectProbe(
         serverReachable = when (latencyTestPassed) {
             true -> StageStatus.OK
@@ -62,7 +151,16 @@ object ConnectionHealth {
             false -> StageStatus.FAILED
             null -> StageStatus.UNKNOWN
         },
-        dataTransfer = dataTransferStatus(bytesUp, bytesDown),
+        dataTransfer = when (flow) {
+            FlowState.SENDING_NO_RESPONSE -> StageStatus.FAILED
+            FlowState.FLOWING -> StageStatus.OK
+            FlowState.IDLE, FlowState.SENDING_WAITING -> {
+                val window = dataTransferStatus(bytesUp, bytesDown)
+                if (window == StageStatus.FAILED) StageStatus.UNKNOWN else window
+            }
+            FlowState.UNKNOWN, null -> dataTransferStatus(bytesUp, bytesDown)
+        },
+        idle = flow == FlowState.IDLE || flow == FlowState.SENDING_WAITING,
     )
 
     fun assess(
@@ -88,7 +186,8 @@ object ConnectionHealth {
         if (probe.dataTransfer == StageStatus.FAILED) {
             return HealthAssessment(HealthState.CONNECTED_NO_DATA, "data", true)
         }
-        if (probe.dns != StageStatus.OK || probe.dataTransfer != StageStatus.OK) {
+        val dataOk = probe.dataTransfer == StageStatus.OK || (probe.idle && probe.dataTransfer == StageStatus.UNKNOWN)
+        if (probe.dns != StageStatus.OK || !dataOk) {
             return HealthAssessment(HealthState.CONNECTED_NO_DATA, null, false)
         }
         if (latencyMillis == null || successRatio == null || successRatio < 0.0 || successRatio > 1.0) {
@@ -112,7 +211,8 @@ enum class Confidence { LOW, MEDIUM, HIGH }
 data class StabilityInput(
     val successRatio: Double,
     val latencyMillis: Int,
-    val jitterMillis: Int,
+    /** Null when there are too few latency samples to know it; see [StabilityScorer.score]. */
+    val jitterMillis: Int?,
     val disconnectCount: Int,
     val uptimeSeconds: Long,
     val sampleCount: Int,
@@ -128,6 +228,20 @@ data class StabilityScore(
     val confidence: Confidence,
 )
 
+object JitterEstimator {
+    /** Fewer latency samples than this leave jitter unknown. */
+    const val MIN_SAMPLES = 3
+
+    /** Mean absolute difference between consecutive latency samples, or null with fewer than [MIN_SAMPLES]. */
+    fun estimate(latencies: List<Int>): Int? {
+        val valid = latencies.filter { it >= 0 }
+        if (valid.size < MIN_SAMPLES) return null
+        var sum = 0L
+        for (i in 1 until valid.size) sum += kotlin.math.abs(valid[i] - valid[i - 1]).toLong()
+        return (sum / (valid.size - 1)).toInt()
+    }
+}
+
 object StabilityScorer {
     const val MIN_SAMPLES = 5
     const val MEDIUM_SAMPLES = 10
@@ -140,12 +254,19 @@ object StabilityScorer {
         }
         val successPart = 40.0 * ratio
         val latencyPart = 25.0 * (1.0 - (input.latencyMillis.coerceAtLeast(0) / 1500.0).coerceAtMost(1.0))
-        val jitterPart = 15.0 * (1.0 - (input.jitterMillis.coerceAtLeast(0) / 500.0).coerceAtMost(1.0))
         val uptimeMinutes = (input.uptimeSeconds.coerceAtLeast(0) / 60.0).coerceAtLeast(1.0)
         val dropPenalty = (input.disconnectCount.coerceAtLeast(0) / (uptimeMinutes / 5.0)).coerceAtMost(1.0)
         val dropPart = 10.0 * (1.0 - dropPenalty)
         val uptimePart = 10.0 * (input.uptimeSeconds.coerceAtLeast(0) / 300.0).coerceAtMost(1.0)
-        val value = (successPart + latencyPart + jitterPart + dropPart + uptimePart).toInt().coerceIn(0, 100)
+        // Unknown jitter is neutral: its 15 points are left out and the other parts are scaled back to 100, so it
+        // counts neither as perfect (0 ms) nor as the worst value.
+        val jitter = input.jitterMillis
+        val raw = if (jitter != null && jitter >= 0) {
+            successPart + latencyPart + 15.0 * (1.0 - (jitter / 500.0).coerceAtMost(1.0)) + dropPart + uptimePart
+        } else {
+            (successPart + latencyPart + dropPart + uptimePart) * 100.0 / 85.0
+        }
+        val value = raw.toInt().coerceIn(0, 100)
         val confidence = when {
             input.sampleCount >= HIGH_SAMPLES -> Confidence.HIGH
             input.sampleCount >= MEDIUM_SAMPLES -> Confidence.MEDIUM

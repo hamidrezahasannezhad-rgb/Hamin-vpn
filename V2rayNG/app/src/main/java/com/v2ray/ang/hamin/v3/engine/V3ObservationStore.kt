@@ -13,6 +13,7 @@ object V3ObservationStore {
     const val MAX_ENTRIES = 240
     private const val FIELD_SEPARATOR = "|"
     private const val FIELDS = 9
+    private const val FIELDS_WITH_THROUGHPUT = 10
 
     fun encode(observations: List<NetworkObservation>): String =
         observations.joinToString("\n") { o ->
@@ -26,6 +27,7 @@ object V3ObservationStore {
                 o.latencyMillis?.toString().orEmpty(),
                 o.outageSeconds.coerceAtLeast(0).toString(),
                 o.observedAtMillis.toString(),
+                o.throughputKbps?.takeIf { it >= 0 }?.toString().orEmpty(),
             ).joinToString(FIELD_SEPARATOR)
         }
 
@@ -35,7 +37,8 @@ object V3ObservationStore {
         for (line in text.lineSequence()) {
             if (line.isBlank()) continue
             val parts = line.split(FIELD_SEPARATOR)
-            if (parts.size != FIELDS) continue
+            // Older entries have no throughput field.
+            if (parts.size != FIELDS && parts.size != FIELDS_WITH_THROUGHPUT) continue
             val dayPart = enumValues<DayPart>().firstOrNull { it.name == parts[1] } ?: continue
             val version = parts[3].toIntOrNull() ?: continue
             val success = parts[4].toIntOrNull()?.takeIf { it >= 0 } ?: continue
@@ -43,8 +46,9 @@ object V3ObservationStore {
             val latency = if (parts[6].isEmpty()) null else parts[6].toIntOrNull()?.takeIf { it >= 0 } ?: continue
             val outage = parts[7].toIntOrNull()?.takeIf { it >= 0 } ?: continue
             val observedAt = parts[8].toLongOrNull() ?: continue
+            val kbps = parts.getOrNull(9)?.takeIf { it.isNotEmpty() }?.toIntOrNull()?.takeIf { it >= 0 }
             if (parts[0].isBlank() || parts[2].isBlank()) continue
-            result.add(NetworkObservation(parts[0], dayPart, parts[2], version, success, fail, latency, outage, observedAt))
+            result.add(NetworkObservation(parts[0], dayPart, parts[2], version, success, fail, latency, outage, observedAt, kbps))
         }
         return result
     }
