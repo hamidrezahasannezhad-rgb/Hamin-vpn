@@ -6,6 +6,11 @@ Statuses: ✅ done and tested · 🟡 implemented, needs real-device test · �
 ## Unreleased — target 3.0.0
 
 - Route UI work (c044d3fc) awaits Android validation. [Full scope](ROADMAP.md) is planned, not shipped.
+- 🟡 3.0.0 pure-Kotlin cores, unit-tested on JVM only and not wired to UI or engine yet: four-stage health and
+  stability score, smart failover rules, network memory ranking, single-variable lab with rollback and redacted CSV
+  export, online analysis privacy whitelist and suggestion validation, AES-256-GCM encrypted backup container,
+  IP/country change watch, routing safety guard. 18 JUnit 5 tests passed locally (kotlinc 2.2.20, JUnit Console
+  1.10.2, JDK 21). See [3.0.0 progress](docs/hamin/HAMIN_V3_PROGRESS.md). Android build and device tests: not run.
 
 ## 2.5.0 (versionCode 4000768) — Phase 1, branch `hamin/aurora-phase1` — release-signed CI build 52354429153
 
