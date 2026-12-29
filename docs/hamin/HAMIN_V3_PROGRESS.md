@@ -83,7 +83,8 @@ emulator), APK build, device check on A73, screenshots.
 
 Follow-up pass: Crystal Light multiplies the glass H by the darkened primary (readable on the white disc, idle mark
 alpha 0.82 instead of 0.5); routing outbound tag, legacy server pager and bottom bar use scheme/palette colors instead of
-dark-theme constants; subscription switch thumb uses `onPrimary`; the back arrow is auto-mirrored for RTL. No new strings.
+dark-theme constants; subscription switch thumb uses `onPrimary`; the back arrow is auto-mirrored for RTL. No new strings. Checked locally (strict verification, CI-built AAR): four
+variants compile; `testPlaystoreDebugUnitTest` 1131/1131 and `testFdroidDebugUnitTest` 1131/1131.
 
 HAMIN AI, network lab and statistics screens are still not built: the `hamin/v3` cores are pure logic with no app data
 source or stored history wired to them, so a screen today would show nothing real. They need the wiring step above first.
