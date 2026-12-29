@@ -46,16 +46,25 @@ object LabEngine {
     const val MIN_SAMPLES = 3
     const val MIN_IMPROVEMENT_RATIO = 0.05
 
-    /** Local ranking score from measured values; null when the measurement is not verified yet. */
+    /** Reference throughput for the log scale: 100 Mbps. */
+    const val THROUGHPUT_REF_KBPS = 100_000.0
+
+    /**
+     * Local ranking score from measured values; null when the measurement is not verified yet.
+     * Parts: success 50, latency 15, jitter 10, outage 10, measured throughput 15. Throughput uses a log scale so
+     * doubling speed matters less at high speed; unknown throughput counts as zero and never adds score.
+     */
     fun score(m: LabMeasurement): Double? {
         if (!m.dataVerified || m.samples < MIN_SAMPLES) return null
         val latency = m.latencyMillis ?: return null
         val jitter = m.jitterMillis ?: latency
-        val successPart = 60.0 * m.successRatio
-        val latencyPart = 20.0 * (1.0 - (latency.coerceAtLeast(0) / 1500.0).coerceAtMost(1.0))
+        val successPart = 50.0 * m.successRatio
+        val latencyPart = 15.0 * (1.0 - (latency.coerceAtLeast(0) / 1500.0).coerceAtMost(1.0))
         val jitterPart = 10.0 * (1.0 - (jitter.coerceAtLeast(0) / 500.0).coerceAtMost(1.0))
         val outagePart = 10.0 * (1.0 - (m.outageSeconds.coerceAtLeast(0) / 120.0).coerceAtMost(1.0))
-        return successPart + latencyPart + jitterPart + outagePart
+        val throughputKbps = (m.throughputKbps ?: 0).coerceAtLeast(0).toDouble()
+        val throughputPart = 15.0 * (Math.log10(1.0 + throughputKbps) / Math.log10(1.0 + THROUGHPUT_REF_KBPS))
+        return successPart + latencyPart + jitterPart + outagePart + throughputPart
     }
 
     fun decide(baseline: LabMeasurement, candidate: LabMeasurement): TrialDecision {
