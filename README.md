@@ -8,4 +8,4 @@ Licence: GPL-3.0 (see `LICENSE`). Third-party components keep their own licences
 
 HAMIN changes are listed in `docs/hamin/HAMIN_CHANGES.md`.
 
-Current baseline: HAMIN 2.5.0 with the PattNG P87 port. Target: one 3.0.0 release. See [roadmap](ROADMAP.md) and [Hark brief](docs/hamin/HARK_V3_FA.md).
+Current baseline: HAMIN 2.5.0 with the PattNG P87 port. Target: one 3.0.0 release. See [roadmap](ROADMAP.md) and [implementation plan (FA)](docs/hamin/HAMIN_V3_IMPLEMENTATION_FA.md).

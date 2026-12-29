@@ -5,7 +5,7 @@
 One integrated **3.0.0** release replaces the proposed 2.5.1–2.8.0 sequence. Test modules separately and together. Deliver one verified release-signed arm64-v8a APK for the Galaxy A73. Internal builds are allowed. No scheduled publication.
 
 - [Detailed feature scope and acceptance criteria (FA)](docs/hamin/HAMIN_AI_ROADMAP_FA.md)
-- [Hark implementation brief (FA)](docs/hamin/HARK_V3_FA.md)
+- [HAMIN 3.0.0 implementation plan (FA)](docs/hamin/HAMIN_V3_IMPLEMENTATION_FA.md)
 
 ## Baseline and evidence
 

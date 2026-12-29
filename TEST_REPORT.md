@@ -41,7 +41,7 @@ x86 APKs carry no Aether/Psiphon/lyrebird (by design: CI builds those for arm64-
 ## B. Unit tests (the tasks CI runs)
 | Task | Tests | Failures | Errors | Skipped |
 |---|---|---|---|---|
-| `:app:testPlaystoreDebugUnitTest` | 1092 | 0 | 0 | 0 | 
+| `:app:testPlaystoreDebugUnitTest` | 1092 | 0 | 0 | 0 |
 | `:app:testFdroidDebugUnitTest` | 1092 | 0 | 0 | 0 |
 
 ✅ Both passed (BUILD SUCCESSFUL, 100 test classes each). No pre-existing failures. Note: the unit tests cover the
@@ -74,4 +74,4 @@ Install: uninstall the old 2.4.7 build once, install the CI `HAMIN-VPN_2.5.0_arm
 
 Owner observation (2026-12-29): 2.5.0 installed on A73; 7–8 hours of use with multiple profiles reported. The recording showed navigation overlap, crowded map, mixed themes and a reported Indonesia/Poland discrepancy. The actual exit was not independently verified. No raw recording or credentials are included.
 
-Post-baseline: four isolated route tests passed for c044d3fc. Full build, device regression and in-place upgrade to 3.0.0 remain pending. See [acceptance plan](docs/hamin/HARK_V3_FA.md).
+Post-baseline: four isolated route tests passed for c044d3fc. Full build, device regression and in-place upgrade to 3.0.0 remain pending. See [acceptance plan](docs/hamin/HAMIN_V3_IMPLEMENTATION_FA.md).
