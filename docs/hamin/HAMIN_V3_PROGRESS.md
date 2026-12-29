@@ -58,6 +58,32 @@ app sources yet, so CI must run before anyone treats this branch as buildable.
 3. HAMIN AI automatic button state machine (baseline → one variable → measure → keep or roll back → Persian report).
 4. Run CI `hamin-build.yml` on this branch (`gradle_mode=strict`, `signing=release`), then device acceptance on A73.
 
+## Aurora design system (branch `hamin/v3-aurora-design`, 2026-12-29)
+
+Visual work only; VPN core, optimizer, profile logic and security modules are unchanged.
+
+| Part | Files | Status |
+|---|---|---|
+| Design system | `ui/mobile/hamin/AuroraTokens.kt` (ARGB tokens), `AuroraDesign.kt` (palette, dashboard style, motion helpers), `AuroraComponents.kt` (button, status pill, choice row, bottom sheet, dialog, divider), `compose/Theme.kt` (Material schemes from the tokens) | Code done, compiled; contrast verified by unit test |
+| Themes | Aurora Dark (#08131F bg, #102536 cards, #00D5C4 primary, #459BFF secondary, #24D6A0 connected, #FF6577 error), Pure AMOLED (true #000000), Crystal Light (accents darkened for WCAG AA), Follow system. Stored in the existing `pref_ui_mode_night` (0 system, 1 light, 2 dark, 3 AMOLED) | Code done |
+| Dashboard style | `pref_hamin_dashboard_style` (`route` / `minimal`), separate from the color theme; Settings tab → Appearance | Code done |
+| Main dashboard | `home/aurora/AuroraHomeScreen.kt`: glass connect button with state ring (disconnected / connecting / connected / error after a start that did not come up within 15 s), status pill, timer, destination card, traffic only while connected | Code done; device check pending |
+| HAMIN Live Route | `home/aurora/LiveRoute.kt`: only consented origin and measured exit; one-shot route draw-in; route light ~30 fps only while connected, visible and animations on; static flag pin; unknown shows Unknown / نامشخص | Code done; device check pending |
+| Internal screens | Servers, subscriptions, import sheet, About, home sheets, shared dialogs, notifications follow the palette; inherited Material screens follow the token schemes | Code done |
+
+Motion rules: no loop while idle; the connecting arc rotates on its layer; animation state is read in the draw phase;
+everything stops when the screen is not resumed; system "remove animations" (animator scale 0) turns all motion into
+instant changes. No new dependency, no new font (system font; no bundled Vazirmatn was found).
+
+Checks at the branch head (local Gradle, `--dependency-verification strict`, CI-built AAR): Kotlin compile of all
+four variants (playstore/fdroid × debug/release) passed; `testPlaystoreDebugUnitTest` 1131/1131 and
+`testFdroidDebugUnitTest` 1131/1131 passed (includes `AuroraTokensTest` 6 and the route test 4, whose JUnit 4 imports were
+moved to JUnit 5 so it compiles under Gradle); `ci/check-pins.sh` passed. Not run: lint, instrumented tests (no
+emulator), APK build, device check on A73, screenshots.
+
+Screens without a UI yet (HAMIN AI, network lab, statistics) have no design work to apply; new screens should use
+`Aurora.palette`, `GlassCard`, `AuroraButton`, `StatusPill`, `AuroraChoiceRow`, `AuroraBottomSheet` and `AuroraAlertDialog`.
+
 ## Open limits
 
 - Online model use needs an approved provider key outside the repo; until then only local operation is active.

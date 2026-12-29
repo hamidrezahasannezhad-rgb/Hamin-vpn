@@ -1,9 +1,9 @@
 package com.v2ray.ang.ui.mobile.home.aurora
 
 import com.v2ray.ang.ui.mobile.hamin.CountryResolver
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Test
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Test
 
 class RouteLocationTest {
     @Test fun oppositeFlagsStayDistinct() {

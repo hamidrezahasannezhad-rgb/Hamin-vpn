@@ -1,8 +1,8 @@
 package com.v2ray.ang.ui.mobile.hamin
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
 
 class AuroraTokensTest {
 
@@ -32,7 +32,7 @@ class AuroraTokensTest {
             textRoles(t).forEach { (role, fg) ->
                 surfaces.forEach { (surface, bg) ->
                     val ratio = AuroraContrast.ratio(fg, bg)
-                    assertTrue("${t.id} $role on $surface = $ratio", ratio >= 4.5)
+                    assertTrue(ratio >= 4.5, "${t.id} $role on $surface = $ratio")
                 }
             }
         }
@@ -42,7 +42,7 @@ class AuroraTokensTest {
     fun onPrimaryIsReadableOnPrimaryButtons() {
         AuroraPalettes.all.forEach { t ->
             val ratio = AuroraContrast.ratio(t.onPrimary, t.primary)
-            assertTrue("${t.id} onPrimary = $ratio", ratio >= 4.5)
+            assertTrue(ratio >= 4.5, "${t.id} onPrimary = $ratio")
         }
     }
 
