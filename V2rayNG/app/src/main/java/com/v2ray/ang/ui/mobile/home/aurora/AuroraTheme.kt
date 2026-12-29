@@ -42,6 +42,8 @@ data class AuroraMotion(
     /** One-shot draw-in of the route when both ends are known. */
     val routeDrawMs: Int,
     val flagSwitchMs: Int,
+    /** One cycle of the destination flag wave (runs only while connected and visible). */
+    val flagWaveMs: Long,
     /** Frame interval of the route light: ~30 fps is smooth enough and halves GPU work on 120 Hz screens. */
     val routeFrameMs: Long,
 )
@@ -72,6 +74,7 @@ fun auroraHomeTheme(palette: AuroraPalette): AuroraTheme = AuroraTheme(
         routeFadeMs = 280,
         routeDrawMs = 900,
         flagSwitchMs = 320,
+        flagWaveMs = 1800L,
         routeFrameMs = 33L,
     ),
 )

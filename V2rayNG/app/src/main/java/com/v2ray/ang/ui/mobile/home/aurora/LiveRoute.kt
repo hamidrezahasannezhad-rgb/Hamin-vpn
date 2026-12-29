@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -58,7 +59,10 @@ import com.v2ray.ang.ui.mobile.hamin.CountryResolver
 import com.v2ray.ang.ui.mobile.hamin.FlagBadge
 import com.v2ray.ang.ui.mobile.hamin.StatusPill
 import com.v2ray.ang.ui.mobile.hamin.rememberFlagBitmap
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -259,13 +263,16 @@ private fun rememberMapBitmap(dot: Color): ImageBitmap {
     }
 }
 
+private const val FLAG_WAVE_STRIPS = 12
+
 /** Reference-frame position of a country on the dotted map (same projection the map image uses). */
 private fun refPoint(country: AuroraCountry): Offset =
     Offset(190f + 1.18f * country.longitude, 135f - 1.18f * country.latitude)
 
 /**
  * The route map. Motion: a one-shot draw-in of the curve when both ends become known, then (only while connected,
- * visible and with system animations on) a light travelling the curve at ~30 fps. The destination flag is static.
+ * visible and with system animations on) a light travelling the curve at ~30 fps. The active destination flag waves on the same
+ * frame clock (cached bitmap, sine-shifted strips); it is static when idle, hidden, or with animations off.
  * State is read inside the draw block, so animation frames redraw the canvas without recomposing the screen.
  */
 @Composable
@@ -309,17 +316,21 @@ private fun LiveRouteMap(
         }
     }
     val light = remember { mutableFloatStateOf(-1f) }
+    val wave = remember { mutableFloatStateOf(-1f) }
     val lightActive = animate && connected && hasRoute
-    LaunchedEffect(lightActive) {
-        if (!lightActive) {
-            light.floatValue = -1f
-            return@LaunchedEffect
-        }
+    // The flag waves only for the active (measured) destination while connected, visible and with animations on.
+    val waveActive = animate && connected && dest != null && destFlag != null
+    LaunchedEffect(lightActive, waveActive) {
+        light.floatValue = -1f
+        wave.floatValue = -1f
+        if (!lightActive && !waveActive) return@LaunchedEffect
         val period = theme.motion.lightTravelMs
+        val wavePeriod = theme.motion.flagWaveMs
         val start = withFrameMillis { it }
         while (true) {
-            val now = withFrameMillis { it }
-            light.floatValue = ((now - start) % period) / period.toFloat()
+            val elapsed = withFrameMillis { it } - start
+            if (lightActive) light.floatValue = (elapsed % period) / period.toFloat()
+            if (waveActive) wave.floatValue = (elapsed % wavePeriod) / wavePeriod.toFloat()
             delay(theme.motion.routeFrameMs)
         }
     }
@@ -385,20 +396,57 @@ private fun LiveRouteMap(
                     end = Offset(p.x, top),
                     strokeWidth = 1.3f * scale
                 )
-                val frame = Path().apply {
-                    addRoundRect(RoundRect(left, top, left + fw, top + fh, CornerRadius(3f * scale)))
+                val phase = wave.floatValue
+                if (phase >= 0f) {
+                    // Waving flag: the cached bitmap is drawn as vertical strips shifted by a sine wave whose
+                    // amplitude grows away from the pole. Only value-class offsets/sizes per strip: no allocation.
+                    val strips = FLAG_WAVE_STRIPS
+                    val srcW = destFlag.width
+                    val srcH = destFlag.height
+                    val amp = 1.6f * scale
+                    val twoPi = (2.0 * PI).toFloat()
+                    for (i in 0 until strips) {
+                        val sx0 = srcW * i / strips
+                        val sx1 = srcW * (i + 1) / strips
+                        val dx0 = (left + fw * i / strips).roundToInt()
+                        val dx1 = (left + fw * (i + 1) / strips).roundToInt()
+                        // Distance from the pole (0 at the pole, 1 at the free end), mirrored when the flag opens start-wards.
+                        val reach = if (openStart) 1f - (i + 0.5f) / strips else (i + 0.5f) / strips
+                        val s = sin(twoPi * (phase - reach * 0.9f))
+                        val dy = s * amp * reach
+                        drawImage(
+                            image = destFlag,
+                            srcOffset = IntOffset(sx0, 0),
+                            srcSize = IntSize(sx1 - sx0, srcH),
+                            dstOffset = IntOffset(dx0, (top + dy).roundToInt()),
+                            dstSize = IntSize(dx1 - dx0 + 1, fh.roundToInt()),
+                            alpha = fade
+                        )
+                        // Soft fold shading follows the slope of the wave.
+                        val shade = cos(twoPi * (phase - reach * 0.9f)) * reach
+                        drawRect(
+                            color = if (shade > 0f) Color.White else Color.Black,
+                            topLeft = Offset(dx0.toFloat(), top + dy),
+                            size = Size((dx1 - dx0 + 1).toFloat(), fh),
+                            alpha = 0.10f * abs(shade) * fade
+                        )
+                    }
+                } else {
+                    val frame = Path().apply {
+                        addRoundRect(RoundRect(left, top, left + fw, top + fh, CornerRadius(3f * scale)))
+                    }
+                    clipPath(frame) {
+                        drawImage(
+                            image = destFlag,
+                            srcOffset = IntOffset.Zero,
+                            srcSize = IntSize(destFlag.width, destFlag.height),
+                            dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+                            dstSize = IntSize(fw.roundToInt(), fh.roundToInt()),
+                            alpha = fade
+                        )
+                    }
+                    drawPath(frame, color = theme.textPrimary.copy(alpha = 0.28f * fade), style = Stroke(width = 1f * scale))
                 }
-                clipPath(frame) {
-                    drawImage(
-                        image = destFlag,
-                        srcOffset = IntOffset.Zero,
-                        srcSize = IntSize(destFlag.width, destFlag.height),
-                        dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
-                        dstSize = IntSize(fw.roundToInt(), fh.roundToInt()),
-                        alpha = fade
-                    )
-                }
-                drawPath(frame, color = theme.textPrimary.copy(alpha = 0.28f * fade), style = Stroke(width = 1f * scale))
             }
         }
     }
