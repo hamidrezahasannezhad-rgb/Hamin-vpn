@@ -68,7 +68,7 @@ Visual work only; VPN core, optimizer, profile logic and security modules are un
 | Themes | Aurora Dark (#08131F bg, #102536 cards, #00D5C4 primary, #459BFF secondary, #24D6A0 connected, #FF6577 error), Pure AMOLED (true #000000), Crystal Light (accents darkened for WCAG AA), Follow system. Stored in the existing `pref_ui_mode_night` (0 system, 1 light, 2 dark, 3 AMOLED) | Code done |
 | Dashboard style | `pref_hamin_dashboard_style` (`route` / `minimal`), separate from the color theme; Settings tab → Appearance | Code done |
 | Main dashboard | `home/aurora/AuroraHomeScreen.kt`: glass connect button with state ring (disconnected / connecting / connected / error after a start that did not come up within 15 s), status pill, timer, destination card, traffic only while connected | Code done; device check pending |
-| HAMIN Live Route | `home/aurora/LiveRoute.kt`: only consented origin and measured exit; one-shot route draw-in; route light ~30 fps only while connected, visible and animations on; static flag pin; unknown shows Unknown / نامشخص | Code done; device check pending |
+| HAMIN Live Route | `home/aurora/LiveRoute.kt`: only consented origin and measured exit; one-shot route draw-in; route light ~30 fps only while connected, visible and animations on; the active destination flag waves (cached bitmap drawn as 12 sine-shifted strips with fold shading, same ~30 fps clock, no per-frame allocation) only while connected, visible and animations on, static otherwise; origin has no flag on the map; unknown shows Unknown / نامشخص | Code done; device check pending |
 | Internal screens | Servers, subscriptions, import sheet, About, home sheets, shared dialogs, notifications follow the palette; inherited Material screens follow the token schemes | Code done |
 
 Motion rules: no loop while idle; the connecting arc rotates on its layer; animation state is read in the draw phase;
@@ -81,6 +81,12 @@ four variants (playstore/fdroid × debug/release) passed; `testPlaystoreDebugUni
 moved to JUnit 5 so it compiles under Gradle); `ci/check-pins.sh` passed. Not run: lint, instrumented tests (no
 emulator), APK build, device check on A73, screenshots.
 
+Follow-up pass: Crystal Light multiplies the glass H by the darkened primary (readable on the white disc, idle mark
+alpha 0.82 instead of 0.5); routing outbound tag, legacy server pager and bottom bar use scheme/palette colors instead of
+dark-theme constants; subscription switch thumb uses `onPrimary`; the back arrow is auto-mirrored for RTL. No new strings.
+
+HAMIN AI, network lab and statistics screens are still not built: the `hamin/v3` cores are pure logic with no app data
+source or stored history wired to them, so a screen today would show nothing real. They need the wiring step above first.
 Screens without a UI yet (HAMIN AI, network lab, statistics) have no design work to apply; new screens should use
 `Aurora.palette`, `GlassCard`, `AuroraButton`, `StatusPill`, `AuroraChoiceRow`, `AuroraBottomSheet` and `AuroraAlertDialog`.
 
