@@ -106,10 +106,66 @@ alpha 0.82 instead of 0.5); routing outbound tag, legacy server pager and bottom
 dark-theme constants; subscription switch thumb uses `onPrimary`; the back arrow is auto-mirrored for RTL. No new strings. Checked locally (strict verification, CI-built AAR): four
 variants compile; `testPlaystoreDebugUnitTest` 1131/1131 and `testFdroidDebugUnitTest` 1131/1131.
 
-HAMIN AI, network lab and statistics screens are still not built: the `hamin/v3` cores are pure logic with no app data
-source or stored history wired to them, so a screen today would show nothing real. They need the wiring step above first.
+HAMIN AI, network lab and statistics screens are built on the integration branch (see the checkpoint below).
 Screens without a UI yet (HAMIN AI, network lab, statistics) have no design work to apply; new screens should use
 `Aurora.palette`, `GlassCard`, `AuroraButton`, `StatusPill`, `AuroraChoiceRow`, `AuroraBottomSheet` and `AuroraAlertDialog`.
+
+## Integration checkpoint (branch `hamin/v3-integration`, 2026-12-29)
+
+Branch `hamin/v3-integration` from `hamin/v3-aurora-design` @ `b48a5c5d`, with `hamin/v3-core` @ `52bb559c` merged
+(`--no-ff`, base `c605606a`). This section supersedes the "Not run" notes above for the merged code.
+
+| Commit | Section |
+|---|---|
+| `ff48968e` | Merge of `hamin/v3-core` (no textual conflicts; this file auto-merged with both histories kept) |
+| `1fcb12ca` | Merge fixes: missing `cancel` import in the engine runtime; IPv6 setting read with `DEFAULT_IPV6_ENABLED` (existing source test) |
+| `0c0639a7` | Scoring fixes a/b/c with tests (`V3ScoringFixesTest`, 13) |
+| `457fab83` | Engine lifecycle, persisted history and UI state (`V3IntegrationStateTest`, 7) |
+| `483ce64f` | HAMIN AI, Network Lab and Statistics screens; Tools tab entry points; en + fa strings |
+
+What changed:
+
+- Lifecycle: `V3EngineRuntime.onCoreStarted` / `onCoreStopping` are called from `CoreServiceManager` (daemon process).
+  No loop while disconnected; the `AngApplication` always-on hook was removed. One real sample every 20 s (delay through
+  the running core + one DNS lookup); exit IP through the tunnel at most every 5 min; app requests read from local
+  storage every 5 s while connected.
+- Traffic: `CoreServiceManager.queryAllOutboundTrafficStats` also adds proxied bytes to process-lifetime totals
+  (`proxiedTrafficTotals`), so the speed notification and the monitor no longer take each other's counter reads.
+- Automatic actions run only when the HAMIN AI automatic switch is on (default off). Failover switch and optimizer
+  changes pass `SecureRoutingGuard`, keep the session open across their own restarts, and record the previous profile so
+  the user can undo a switch. With the switch off a failing route is only reported (`FAILOVER_SUGGESTED`).
+- Optimizer: existing `AutoOptimizer` unchanged; runs after 3 weak samples in a row (at most every 30 min) or on
+  "Optimize now". Candidates: best two other profiles not known as slow, then the Mux flip.
+- Network Lab: `LabRunner` runs one variable (server, DNS, Mux, IP version) on real profiles, guard-checks preview and
+  applied policy, measures before/after, and always restores; Stop takes effect after the current trial.
+- Storage (settings MMKV, multi-process, bounded): sessions 200, events 100, lab results 60, live status, lab status,
+  automatic switch, request slot. No server address, credential or exit IP is stored (exit country only). These keys are
+  part of the existing whole-MMKV backup.
+- UI state: `V3UiRepository.state` (StateFlow) polls local storage every 2 s only while a screen collects it.
+- Scoring: (a) `LabEngine` throughput weight 25/100 and `SLOWER_REAL_TRAFFIC` guard (candidate below 50 % of current
+  throughput when current ≥ 256 kb/s, or real delay > 2 × current + 200 ms, is never kept); `NetworkMemory` keeps
+  throughput and ranks routes below 25 % of the best known throughput last. (b) `TrafficFlowTracker`: uplink ≥ 256 B per
+  window with flat downlink for 20 s is `SENDING_NO_RESPONSE` (data failure); both counters flat is `IDLE` and stays
+  healthy. (c) Unknown jitter (fewer than 3 delays) is left out and the other weights renormalized, in both
+  `StabilityScorer` and `LabEngine`. Changed expectations in old tests: zero bytes both ways is now idle, not no-data;
+  `decide(high, low)` now reports `SLOWER_REAL_TRAFFIC`.
+
+Checks (local Gradle, `--dependency-verification strict`, CI-built AAR): four variants compile
+(playstore/fdroid × debug/release); `testPlaystoreDebugUnitTest` and `testFdroidDebugUnitTest` 1169/1169 each
+(1131 before the merge, 1149 after it); `ci/check-pins.sh` passed. Not run: lint, instrumented tests, APK build, CI,
+device test on A73.
+
+Not changed: VPN core (Xray, AAR, native), signing, versionName/versionCode, `hamin-build.yml`, dependencies,
+verification metadata, kill switch, IP lock, routing settings and guard, undo/rollback, encrypted backup.
+
+Next (exact checkpoint):
+1. Device test on A73 (debug build): connect, open Tools → HAMIN AI; confirm live status fills within ~20 s, delay and
+   throughput are plausible, idle shows "Idle, no traffic", Statistics records a session on disconnect with bytes and
+   exit country.
+2. Turn automatic mode on, block the server (or pick a dead profile) and confirm one failover switch, its event and Undo.
+3. Network Lab: run DNS and Mux on a live connection; confirm results persist and settings are restored after each trial.
+4. Watch battery/CPU for 30 min connected; the loop must stop on disconnect.
+5. Then CI `hamin-build.yml` on this branch (only when the owner asks), and 3.0.0 version bump after acceptance.
 
 ## Open limits
 
