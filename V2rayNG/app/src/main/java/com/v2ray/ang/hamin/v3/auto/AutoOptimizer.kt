@@ -10,6 +10,7 @@ import com.v2ray.ang.hamin.v3.routing.ChangeKind
 import com.v2ray.ang.hamin.v3.routing.GuardResult
 import com.v2ray.ang.hamin.v3.routing.RoutingPolicy
 import com.v2ray.ang.hamin.v3.routing.SecureRoutingGuard
+import kotlin.coroutines.cancellation.CancellationException
 
 /** One validated single-variable change. [value] is already checked by OnlineAnalysisPolicy or the local planner. */
 data class AutoCandidate(val variable: TrialVariable, val value: String)
@@ -19,6 +20,7 @@ data class AutoRecord(
     val decision: TrialDecision,
     val applied: Boolean,
     val kept: Boolean,
+    val guardRejected: Boolean = false,
 )
 
 /** Short data report; UI text is built from these measured fields, never from fixed sample numbers. */
@@ -37,18 +39,26 @@ sealed interface AutoOutcome {
     data class Finished(val report: AutoReport) : AutoOutcome
 }
 
-/** Side effects owned by the caller: apply a change, measure it with real traffic, and restore the previous value. */
+/**
+ * Side effects owned by the caller: apply a change, measure it with real traffic, and restore the previous value.
+ * [preview] returns the routing policy that [apply] would produce, without changing anything yet. The guard checks
+ * this preview before any change is applied. Returning null means the result cannot be predicted, so the change is
+ * refused.
+ */
 interface AutoActions {
     fun currentPolicy(): RoutingPolicy
+    fun preview(candidate: AutoCandidate): RoutingPolicy?
     fun apply(candidate: AutoCandidate): RoutingPolicy?
     fun rollback(candidate: AutoCandidate)
     fun measure(candidate: AutoCandidate): LabMeasurement
 }
 
 /**
- * HAMIN AI automatic button logic. Steps: verify baseline, then for each candidate apply one variable, check the
- * routing guard, measure with real traffic, and keep only a clear verified improvement; otherwise roll back.
- * Stops with Evaluating when a measurement is not ready. Keeps at most [maxTrials] changes.
+ * HAMIN AI automatic button logic. Steps: verify baseline, then for each candidate check the routing guard on the
+ * previewed policy, apply one variable, check the guard again on the real policy, measure with real traffic, and keep
+ * only a clear verified improvement; otherwise roll back. Stops with Evaluating when a measurement is not ready.
+ * At most [maxTrials] candidates are attempted in total, including failed and rolled-back attempts.
+ * Every failure path rolls back the change. Cancellation rolls back and is then rethrown.
  */
 object AutoOptimizer {
     const val DEFAULT_MAX_TRIALS = 3
@@ -66,42 +76,119 @@ object AutoOptimizer {
                 AutoReport(baseline, null, records, 0, 0, 0, evidenceSufficient = false),
             )
         }
+        if (maxTrials <= 0) {
+            return AutoOutcome.Finished(
+                AutoReport(baseline, null, records, 0, 0, 0, evidenceSufficient = true),
+            )
+        }
         var currentBaseline = baseline
         var kept = 0
+        var attempted = 0
         for (candidate in candidates) {
-            if (kept >= maxTrials) break
+            if (attempted >= maxTrials) break
+            attempted += 1
+            val beforeScore = LabEngine.score(currentBaseline) ?: baseScore
             val policyBefore = actions.currentPolicy()
-            val policyAfter = actions.apply(candidate)
+
+            // Safeguards are checked on the previewed policy before anything is applied.
+            val preview = try {
+                actions.preview(candidate)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (preview == null) {
+                records.add(
+                    AutoRecord(
+                        candidate,
+                        TrialDecision(DecisionAction.ROLLBACK, DecisionReason.CANDIDATE_FAILED, beforeScore, null),
+                        applied = false,
+                        kept = false,
+                        guardRejected = true,
+                    ),
+                )
+                continue
+            }
+            if (isRejected(policyBefore, preview, candidate.variable)) {
+                records.add(
+                    AutoRecord(
+                        candidate,
+                        TrialDecision(DecisionAction.ROLLBACK, DecisionReason.NO_MEASURABLE_GAIN, beforeScore, null),
+                        applied = false,
+                        kept = false,
+                        guardRejected = true,
+                    ),
+                )
+                continue
+            }
+
+            val policyAfter: RoutingPolicy? = try {
+                actions.apply(candidate)
+            } catch (e: CancellationException) {
+                safeRollback(actions, candidate)
+                throw e
+            } catch (e: Exception) {
+                safeRollback(actions, candidate)
+                records.add(
+                    AutoRecord(
+                        candidate,
+                        TrialDecision(DecisionAction.ROLLBACK, DecisionReason.CANDIDATE_FAILED, beforeScore, null),
+                        applied = false,
+                        kept = false,
+                    ),
+                )
+                continue
+            }
             if (policyAfter == null) {
-                actions.rollback(candidate)
+                safeRollback(actions, candidate)
                 records.add(
                     AutoRecord(
                         candidate,
-                        TrialDecision(DecisionAction.ROLLBACK, DecisionReason.CANDIDATE_FAILED, baseScore, null),
+                        TrialDecision(DecisionAction.ROLLBACK, DecisionReason.CANDIDATE_FAILED, beforeScore, null),
                         applied = false,
                         kept = false,
                     ),
                 )
                 continue
             }
-            val guard = SecureRoutingGuard.validate(policyBefore, policyAfter, changeKind(candidate.variable))
-            if (guard is GuardResult.Rejected) {
-                actions.rollback(candidate)
+            // The applied policy must still pass the guard; an unexpected policy is rolled back at once.
+            if (isRejected(policyBefore, policyAfter, candidate.variable)) {
+                safeRollback(actions, candidate)
                 records.add(
                     AutoRecord(
                         candidate,
-                        TrialDecision(DecisionAction.ROLLBACK, DecisionReason.NO_MEASURABLE_GAIN, null, null),
+                        TrialDecision(DecisionAction.ROLLBACK, DecisionReason.NO_MEASURABLE_GAIN, beforeScore, null),
                         applied = false,
+                        kept = false,
+                        guardRejected = true,
+                    ),
+                )
+                continue
+            }
+
+            val measured = try {
+                actions.measure(candidate)
+            } catch (e: CancellationException) {
+                safeRollback(actions, candidate)
+                throw e
+            } catch (e: Exception) {
+                safeRollback(actions, candidate)
+                records.add(
+                    AutoRecord(
+                        candidate,
+                        TrialDecision(DecisionAction.ROLLBACK, DecisionReason.CANDIDATE_FAILED, beforeScore, null),
+                        applied = true,
                         kept = false,
                     ),
                 )
                 continue
             }
-            val measured = actions.measure(candidate)
+
             val decision = LabEngine.decide(currentBaseline, measured)
             when (decision.action) {
                 DecisionAction.EVALUATING -> {
-                    actions.rollback(candidate)
+                    safeRollback(actions, candidate)
                     return AutoOutcome.Evaluating(records, candidate)
                 }
                 DecisionAction.KEEP -> {
@@ -110,7 +197,7 @@ object AutoOptimizer {
                     records.add(AutoRecord(candidate, decision, applied = true, kept = true))
                 }
                 DecisionAction.ROLLBACK -> {
-                    actions.rollback(candidate)
+                    safeRollback(actions, candidate)
                     records.add(AutoRecord(candidate, decision, applied = true, kept = false))
                 }
             }
@@ -122,10 +209,24 @@ object AutoOptimizer {
                 records = records,
                 keptCount = kept,
                 rolledBackCount = records.count { it.applied && !it.kept },
-                guardRejectedCount = records.count { !it.applied },
+                guardRejectedCount = records.count { it.guardRejected },
                 evidenceSufficient = true,
             ),
         )
+    }
+
+    private fun isRejected(before: RoutingPolicy, after: RoutingPolicy, variable: TrialVariable): Boolean =
+        SecureRoutingGuard.validate(before, after, changeKind(variable)) is GuardResult.Rejected
+
+    /** Rollback must not hide the original failure or a cancellation. */
+    private fun safeRollback(actions: AutoActions, candidate: AutoCandidate) {
+        try {
+            actions.rollback(candidate)
+        } catch (e: CancellationException) {
+            // Ignore: the caller's cancellation or original failure is the error to report.
+        } catch (e: Exception) {
+            // Ignore: rollback error must not stop the remaining cleanup or mask the original failure.
+        }
     }
 
     private fun changeKind(variable: TrialVariable): ChangeKind = when (variable) {

@@ -1,0 +1,74 @@
+package com.v2ray.ang.hamin.v3.engine
+
+import com.v2ray.ang.hamin.v3.memory.DayPart
+import com.v2ray.ang.hamin.v3.memory.NetworkMemory
+import com.v2ray.ang.hamin.v3.memory.NetworkObservation
+
+/**
+ * Compact text codec for local network-memory observations. The text goes into one settings string, so it holds
+ * only the whitelisted non-secret fields of [NetworkObservation]: no server address, profile name or credential.
+ * Each observation is one line of pipe-separated fields; bad lines are skipped on read.
+ */
+object V3ObservationStore {
+    const val MAX_ENTRIES = 240
+    private const val FIELD_SEPARATOR = "|"
+    private const val FIELDS = 9
+
+    fun encode(observations: List<NetworkObservation>): String =
+        observations.joinToString("\n") { o ->
+            listOf(
+                clean(o.networkKey),
+                o.dayPart.name,
+                clean(o.profileId),
+                o.profileVersion.toString(),
+                o.successCount.coerceAtLeast(0).toString(),
+                o.failCount.coerceAtLeast(0).toString(),
+                o.latencyMillis?.toString().orEmpty(),
+                o.outageSeconds.coerceAtLeast(0).toString(),
+                o.observedAtMillis.toString(),
+            ).joinToString(FIELD_SEPARATOR)
+        }
+
+    fun decode(text: String?): List<NetworkObservation> {
+        if (text.isNullOrBlank()) return emptyList()
+        val result = ArrayList<NetworkObservation>()
+        for (line in text.lineSequence()) {
+            if (line.isBlank()) continue
+            val parts = line.split(FIELD_SEPARATOR)
+            if (parts.size != FIELDS) continue
+            val dayPart = enumValues<DayPart>().firstOrNull { it.name == parts[1] } ?: continue
+            val version = parts[3].toIntOrNull() ?: continue
+            val success = parts[4].toIntOrNull()?.takeIf { it >= 0 } ?: continue
+            val fail = parts[5].toIntOrNull()?.takeIf { it >= 0 } ?: continue
+            val latency = if (parts[6].isEmpty()) null else parts[6].toIntOrNull()?.takeIf { it >= 0 } ?: continue
+            val outage = parts[7].toIntOrNull()?.takeIf { it >= 0 } ?: continue
+            val observedAt = parts[8].toLongOrNull() ?: continue
+            if (parts[0].isBlank() || parts[2].isBlank()) continue
+            result.add(NetworkObservation(parts[0], dayPart, parts[2], version, success, fail, latency, outage, observedAt))
+        }
+        return result
+    }
+
+    /** Adds [newObservation], drops expired or invalid entries, and keeps the newest [maxEntries]. */
+    fun merge(
+        stored: List<NetworkObservation>,
+        newObservation: NetworkObservation?,
+        nowMillis: Long,
+        ttlMillis: Long = NetworkMemory.DEFAULT_TTL_MILLIS,
+        maxEntries: Int = MAX_ENTRIES,
+    ): List<NetworkObservation> {
+        val all = ArrayList<NetworkObservation>(stored.size + 1)
+        val oldestAllowed = nowMillis - ttlMillis
+        for (o in stored) {
+            if (o.observedAtMillis in oldestAllowed..nowMillis && o.successCount + o.failCount > 0) all.add(o)
+        }
+        if (newObservation != null && newObservation.successCount + newObservation.failCount > 0) {
+            all.add(newObservation)
+        }
+        all.sortBy { it.observedAtMillis }
+        return if (all.size > maxEntries) all.subList(all.size - maxEntries, all.size).toList() else all
+    }
+
+    private fun clean(raw: String): String =
+        raw.replace('\n', ' ').replace('\r', ' ').replace(FIELD_SEPARATOR, "_").take(96)
+}
