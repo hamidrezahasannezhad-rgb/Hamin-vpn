@@ -46,8 +46,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -859,7 +857,7 @@ private fun ServerPickerSheet(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(stringResource(R.string.hamin_choose_server), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.hamin_choose_server), color = HaminColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             TextButton(onClick = onOpenServers) { Text(stringResource(R.string.hamin_open_servers), color = HaminColors.Teal) }
         }
         SearchField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp))
@@ -892,7 +890,7 @@ private fun SheetServerRow(
             Spacer(Modifier.width(10.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
-            Text(entry.remarks.ifBlank { entry.endpoint }, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(entry.remarks.ifBlank { entry.endpoint }, color = HaminColors.TextPrimary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 listOf(entry.protocol, entry.subscriptionName).filter { it.isNotBlank() }.joinToString(" · "),
                 color = HaminColors.TextSecondary,
@@ -934,11 +932,7 @@ internal fun ServerCountryMenu(mainViewModel: MainViewModel, onAction: (MainActi
     }
     if (countrySheet.isNotEmpty()) {
         val code = countrySheet
-        ModalBottomSheet(
-            onDismissRequest = { countrySheet = "" },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = HaminColors.SheetBackground,
-        ) {
+        AuroraBottomSheet(onDismissRequest = { countrySheet = "" }) {
             CountrySheet(
                 code = code,
                 entries = catalog.entries.filter { it.countryCode == code },
@@ -978,7 +972,7 @@ private fun CountrySheet(
             FlagBadge(code, width = 32.dp, height = 21.dp)
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(CountryResolver.displayName(code), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(CountryResolver.displayName(code), color = HaminColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Text(stringResource(R.string.hamin_country_count, entries.size), color = HaminColors.TextSecondary, fontSize = 12.sp)
             }
         }

@@ -107,7 +107,7 @@ fun ImportSheet(
         AlertDialog(
             onDismissRequest = { showPaste = false },
             containerColor = HaminColors.SheetBackground,
-            title = { Text(stringResource(R.string.hamin_import_multiple), color = Color.White) },
+            title = { Text(stringResource(R.string.hamin_import_multiple), color = HaminColors.TextPrimary) },
             text = {
                 OutlinedTextField(
                     value = value,
@@ -116,8 +116,8 @@ fun ImportSheet(
                     minLines = 4,
                     maxLines = 10,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
+                        focusedTextColor = HaminColors.TextPrimary,
+                        unfocusedTextColor = HaminColors.TextPrimary,
                         focusedBorderColor = HaminColors.Teal,
                         unfocusedBorderColor = HaminColors.GlassBorder,
                         cursorColor = HaminColors.Teal
@@ -148,7 +148,7 @@ fun ImportSheet(
         ) {
             Text(
                 text = stringResource(R.string.hamin_import_title),
-                color = Color.White,
+                color = HaminColors.TextPrimary,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
@@ -221,7 +221,7 @@ private fun ImportPreviewDialog(
     AlertDialog(
         onDismissRequest = onCancel,
         containerColor = HaminColors.SheetBackground,
-        title = { Text(stringResource(R.string.hamin_import_preview_title), color = Color.White) },
+        title = { Text(stringResource(R.string.hamin_import_preview_title), color = HaminColors.TextPrimary) },
         text = {
             Column {
                 if (p == null) {

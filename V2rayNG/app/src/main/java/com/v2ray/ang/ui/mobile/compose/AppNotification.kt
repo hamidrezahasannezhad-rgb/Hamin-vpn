@@ -118,9 +118,9 @@ private val NotificationBottomOffset = 80.dp
 // Notification Colors
 private val notificationNormalBgLight = Color(0xD9353A3E)
 private val notificationNormalBgDark = Color(0xD94A4F54)
-private val notificationSuccessBg = Color(0xD9388E3C)
-private val notificationErrorBg = Color(0xD9D50000)
-private val notificationInfoBg = Color(0xD93F51B5)
+private val notificationSuccessBg = Color(0xE6077A53) // Aurora connected (light tone, white text AA)
+private val notificationErrorBg = Color(0xE6C0263A) // Aurora error (light tone, white text AA)
+private val notificationInfoBg = Color(0xE61C62C0) // Aurora secondary (light tone, white text AA)
 
 @Composable
 fun AppNotificationHost(

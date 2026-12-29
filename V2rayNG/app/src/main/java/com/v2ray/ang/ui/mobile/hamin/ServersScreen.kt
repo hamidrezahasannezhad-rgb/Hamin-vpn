@@ -175,7 +175,7 @@ fun ServersScreen(
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
             containerColor = HaminColors.SheetBackground,
-            title = { Text(stringResource(R.string.hamin_delete_title), color = Color.White) },
+            title = { Text(stringResource(R.string.hamin_delete_title), color = HaminColors.TextPrimary) },
             text = {
                 Text(
                     stringResource(R.string.hamin_delete_message, targets.size),
@@ -199,7 +199,7 @@ fun ServersScreen(
         AlertDialog(
             onDismissRequest = { duplicateCandidates = null },
             containerColor = HaminColors.SheetBackground,
-            title = { Text(stringResource(R.string.hamin_duplicates_title), color = Color.White) },
+            title = { Text(stringResource(R.string.hamin_duplicates_title), color = HaminColors.TextPrimary) },
             text = {
                 Text(
                     if (dups.isEmpty()) stringResource(R.string.hamin_duplicates_none)
@@ -232,11 +232,11 @@ fun ServersScreen(
                 subtitle = if (catalog.loaded) stringResource(R.string.hamin_servers_count, shown.size, catalog.entries.size) else null
             ) {
                 IconButton(onClick = onOpenImport) {
-                    Icon(painterResource(R.drawable.ic_add_24dp), stringResource(R.string.hamin_import_title), tint = Color.White)
+                    Icon(painterResource(R.drawable.ic_add_24dp), stringResource(R.string.hamin_import_title), tint = HaminColors.TextPrimary)
                 }
                 Box {
                     IconButton(onClick = { showTestMenu = true }) {
-                        Icon(painterResource(R.drawable.ic_stopwatch_24dp), stringResource(R.string.hamin_test_menu), tint = Color.White)
+                        Icon(painterResource(R.drawable.ic_stopwatch_24dp), stringResource(R.string.hamin_test_menu), tint = HaminColors.TextPrimary)
                     }
                     DropdownMenu(expanded = showTestMenu, onDismissRequest = { showTestMenu = false }) {
                         val guids = shown.map { it.guid }
@@ -264,7 +264,7 @@ fun ServersScreen(
                 }
                 Box {
                     IconButton(onClick = { showMoreMenu = true }) {
-                        Icon(painterResource(R.drawable.ic_more_vert_24dp), stringResource(R.string.hamin_more), tint = Color.White)
+                        Icon(painterResource(R.drawable.ic_more_vert_24dp), stringResource(R.string.hamin_more), tint = HaminColors.TextPrimary)
                     }
                     DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
                         DropdownMenuItem(
@@ -493,7 +493,7 @@ fun SearchField(value: String, onValueChange: (String) -> Unit, modifier: Modifi
                 value = value,
                 onValueChange = onValueChange,
                 singleLine = true,
-                textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                textStyle = TextStyle(color = HaminColors.TextPrimary, fontSize = 14.sp),
                 cursorBrush = SolidColor(HaminColors.Teal),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -530,27 +530,27 @@ private fun SelectionBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onClose) {
-            Icon(painterResource(R.drawable.ic_hamin_close), stringResource(R.string.hamin_clear), tint = Color.White)
+            Icon(painterResource(R.drawable.ic_hamin_close), stringResource(R.string.hamin_clear), tint = HaminColors.TextPrimary)
         }
         Text(
             stringResource(R.string.hamin_selected_count, count),
-            color = Color.White,
+            color = HaminColors.TextPrimary,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f)
         )
         IconButton(onClick = onSelectAll) {
-            Icon(painterResource(R.drawable.ic_select_all_24dp), stringResource(R.string.hamin_select_all), tint = Color.White)
+            Icon(painterResource(R.drawable.ic_select_all_24dp), stringResource(R.string.hamin_select_all), tint = HaminColors.TextPrimary)
         }
         IconButton(onClick = onTest) {
-            Icon(painterResource(R.drawable.ic_stopwatch_24dp), stringResource(R.string.hamin_test_real_selected), tint = Color.White)
+            Icon(painterResource(R.drawable.ic_stopwatch_24dp), stringResource(R.string.hamin_test_real_selected), tint = HaminColors.TextPrimary)
         }
         IconButton(onClick = onDelete) {
             Icon(painterResource(R.drawable.ic_delete_24dp), stringResource(R.string.action_delete), tint = HaminColors.Danger)
         }
         Box {
             IconButton(onClick = { more = true }) {
-                Icon(painterResource(R.drawable.ic_more_vert_24dp), stringResource(R.string.hamin_more), tint = Color.White)
+                Icon(painterResource(R.drawable.ic_more_vert_24dp), stringResource(R.string.hamin_more), tint = HaminColors.TextPrimary)
             }
             DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                 DropdownMenuItem(text = { Text(stringResource(R.string.hamin_test_tcp_selected)) }, onClick = { more = false; onTcp() })
@@ -580,7 +580,7 @@ fun TestProgressCard(
                     text = stringResource(
                         if (progress.onlyTcp) R.string.hamin_test_kind_tcp else R.string.hamin_test_kind_real
                     ) + " · " + stringResource(R.string.hamin_test_progress, progress.done, progress.total),
-                    color = Color.White,
+                    color = HaminColors.TextPrimary,
                     fontSize = 13.sp
                 )
                 Text(
@@ -669,7 +669,7 @@ private fun ServerCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = entry.remarks.ifBlank { entry.endpoint.ifBlank { entry.protocol } },
-                    color = Color.White,
+                    color = HaminColors.TextPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     lineHeight = 21.sp
@@ -700,7 +700,7 @@ private fun ServerCard(
                         .border(1.5.dp, if (checked) HaminColors.Blue else HaminColors.TextSecondary, RoundedCornerShape(6.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (checked) Icon(painterResource(R.drawable.ic_action_done), null, tint = Color.White, modifier = Modifier.size(14.dp))
+                    if (checked) Icon(painterResource(R.drawable.ic_action_done), null, tint = Aurora.palette.onPrimary, modifier = Modifier.size(14.dp))
                 }
             }
         }

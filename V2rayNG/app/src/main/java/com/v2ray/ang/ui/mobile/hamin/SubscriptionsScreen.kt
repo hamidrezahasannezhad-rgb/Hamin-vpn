@@ -102,7 +102,7 @@ fun SubscriptionsScreen(
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
             containerColor = HaminColors.SheetBackground,
-            title = { Text(stringResource(R.string.hamin_sub_delete_title), color = Color.White) },
+            title = { Text(stringResource(R.string.hamin_sub_delete_title), color = HaminColors.TextPrimary) },
             text = {
                 Text(stringResource(R.string.hamin_sub_delete_message, target.subscription.remarks), color = HaminColors.TextSecondary)
             },
@@ -126,10 +126,10 @@ fun SubscriptionsScreen(
             subtitle = stringResource(R.string.hamin_subs_count, visibleSubs.size)
         ) {
             IconButton(onClick = { subsViewModel.updateSubscriptionsOnly(null) }, enabled = !isLoading) {
-                Icon(painterResource(R.drawable.ic_refresh_24dp), stringResource(R.string.hamin_sub_update_all), tint = Color.White)
+                Icon(painterResource(R.drawable.ic_refresh_24dp), stringResource(R.string.hamin_sub_update_all), tint = HaminColors.TextPrimary)
             }
             IconButton(onClick = onAddSubscription) {
-                Icon(painterResource(R.drawable.ic_add_24dp), stringResource(R.string.hamin_sub_add), tint = Color.White)
+                Icon(painterResource(R.drawable.ic_add_24dp), stringResource(R.string.hamin_sub_add), tint = HaminColors.TextPrimary)
             }
         }
         if (isLoading) {
@@ -204,7 +204,7 @@ private fun SubscriptionCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = item.remarks.ifBlank { "—" },
-                    color = Color.White,
+                    color = HaminColors.TextPrimary,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,

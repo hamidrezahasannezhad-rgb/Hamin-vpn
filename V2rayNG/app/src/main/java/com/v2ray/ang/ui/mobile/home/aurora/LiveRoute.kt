@@ -330,8 +330,8 @@ private fun LiveRouteMap(
         fun point(country: AuroraCountry): Offset = refPoint(country) * scale
 
         if (hasRoute) {
-            val p0 = point(origin!!)
-            val p1 = point(dest!!)
+            val p0 = point(origin)
+            val p1 = point(dest)
             val midX = (p0.x + p1.x) / 2f
             val midY = (min(p0.y, p1.y) - abs(p1.x - p0.x) * 0.36f).coerceAtLeast(8f * scale)
             val path = Path().apply {

@@ -99,9 +99,9 @@ fun HaminScreenScaffold(title: String, onBackClick: () -> Unit, content: @Compos
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBackClick) {
-                    Icon(painterResource(R.drawable.ic_arrow_back_24dp), stringResource(R.string.hamin_back), tint = Color.White)
+                    Icon(painterResource(R.drawable.ic_arrow_back_24dp), stringResource(R.string.hamin_back), tint = HaminColors.TextPrimary)
                 }
-                Text(title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(title, color = HaminColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
             content()
         }
@@ -133,12 +133,12 @@ fun AboutScreen(
             Spacer(Modifier.height(10.dp))
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("HAMIN VPN", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text("HAMIN VPN", color = HaminColors.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                     Text("AURORA EDITION", color = HaminColors.Teal, fontSize = 13.sp, letterSpacing = 3.sp)
                     Spacer(Modifier.height(4.dp))
                     Text("Powered by HAMIN AI", color = HaminColors.TextSecondary, fontSize = 12.sp)
                     Spacer(Modifier.height(6.dp))
-                    Text("HAMIN VPN Aurora ${viewModel.versionName}", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("HAMIN VPN Aurora ${viewModel.versionName}", color = HaminColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 }
             }
 
@@ -176,7 +176,7 @@ fun AboutScreen(
         AlertDialog(
             onDismissRequest = { showLicenses = false },
             containerColor = HaminColors.SheetBackground,
-            title = { Text(stringResource(R.string.hamin_licenses_title), color = Color.White) },
+            title = { Text(stringResource(R.string.hamin_licenses_title), color = HaminColors.TextPrimary) },
             text = {
                 Column(modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -228,7 +228,7 @@ private fun InfoLine(label: String, value: String) {
     ) {
         Text(label, color = HaminColors.TextSecondary, fontSize = 13.sp, modifier = Modifier.weight(1f))
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Text(value, color = Color.White, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.padding(start = 12.dp))
+            Text(value, color = HaminColors.TextPrimary, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.padding(start = 12.dp))
         }
     }
 }
@@ -238,7 +238,7 @@ fun TextDialog(title: String, body: String, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = HaminColors.SheetBackground,
-        title = { Text(title, color = Color.White) },
+        title = { Text(title, color = HaminColors.TextPrimary) },
         text = {
             Column(modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
                 Text(body, color = HaminColors.TextSecondary, fontSize = 13.sp)
