@@ -38,10 +38,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.R
+import com.v2ray.ang.ui.mobile.compose.ThemeManager
 import com.v2ray.ang.ui.mobile.home.aurora.AuroraHomeScreen
 import com.v2ray.ang.ui.mobile.main.MainAction
 import com.v2ray.ang.ui.mobile.main.component.MainDestination
@@ -183,13 +185,13 @@ private fun HaminBottomBar(selected: HaminTab, onSelect: (HaminTab) -> Unit, mod
                 Icon(
                     painter = painterResource(t.iconRes),
                     contentDescription = label,
-                    tint = if (isSelected) HaminColors.Teal else Color.White.copy(alpha = 0.65f),
+                    tint = if (isSelected) HaminColors.Teal else HaminColors.TextSecondary,
                     modifier = Modifier.size(22.dp)
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = label,
-                    color = if (isSelected) HaminColors.Teal else Color.White.copy(alpha = 0.65f),
+                    color = if (isSelected) HaminColors.Teal else HaminColors.TextSecondary,
                     fontSize = 10.5.sp,
                     maxLines = 1
                 )
@@ -291,6 +293,8 @@ fun SettingsTabScreen(
     ) {
         HaminTabHeader(title = stringResource(R.string.hamin_tab_settings))
 
+        AppearanceSettings()
+
         HaminSectionLabel(stringResource(R.string.hamin_settings_connection))
         GlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
             HaminListRow(
@@ -318,5 +322,43 @@ fun SettingsTabScreen(
             HaminListRow(R.drawable.ic_about_24dp, stringResource(R.string.hamin_about_title)) { host.openAbout() }
             HaminListRow(R.drawable.ic_privacy_24dp, stringResource(R.string.hamin_privacy_title)) { host.openPrivacyPolicy() }
         }
+    }
+}
+
+/** Color theme and dashboard style: two independent, persistent choices. */
+@Composable
+private fun AppearanceSettings() {
+    val themeMode by ThemeManager.themeMode.collectAsStateWithLifecycle()
+    val dashboard by DashboardStyleManager.style.collectAsStateWithLifecycle()
+    val themeOptions = listOf(
+        AuroraChoice(AuroraThemeStyle.AuroraDark, stringResource(R.string.hamin_theme_aurora_dark)),
+        AuroraChoice(AuroraThemeStyle.PureAmoled, stringResource(R.string.hamin_theme_amoled)),
+        AuroraChoice(AuroraThemeStyle.CrystalLight, stringResource(R.string.hamin_theme_crystal_light)),
+        AuroraChoice(AuroraThemeStyle.FollowSystem, stringResource(R.string.hamin_theme_system)),
+    )
+    val dashboardOptions = listOf(
+        AuroraChoice(DashboardStyle.LiveRoute, stringResource(R.string.hamin_dashboard_route)),
+        AuroraChoice(DashboardStyle.Minimal, stringResource(R.string.hamin_dashboard_minimal)),
+    )
+    HaminSectionLabel(stringResource(R.string.hamin_settings_appearance))
+    GlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), contentPadding = PaddingValues(14.dp)) {
+        Text(stringResource(R.string.hamin_theme_title), color = HaminColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(8.dp))
+        AuroraChoiceRow(
+            options = themeOptions,
+            selected = AuroraThemeStyle.fromPref(themeMode),
+            onSelect = { ThemeManager.setThemeMode(it.prefValue) },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(stringResource(R.string.hamin_dashboard_title), color = HaminColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(stringResource(R.string.hamin_dashboard_desc), color = HaminColors.TextSecondary, fontSize = 12.sp)
+        Spacer(Modifier.height(8.dp))
+        AuroraChoiceRow(
+            options = dashboardOptions,
+            selected = dashboard,
+            onSelect = { DashboardStyleManager.set(it) },
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }

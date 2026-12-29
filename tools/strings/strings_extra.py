@@ -71,4 +71,15 @@ extra = {
 "hamin_backup_note": ("A backup contains your configs, subscription URLs and settings, unencrypted. Before every restore HAMIN saves the current data so it can be undone. Restoring replaces the current data (it does not merge).", "پشتیبان شامل کانفیگ‌ها، لینک‌های اشتراک و تنظیمات به‌صورت رمزنگاری‌نشده است. HAMIN پیش از هر بازیابی، داده‌های فعلی را ذخیره می‌کند تا قابل بازگشت باشد. بازیابی، داده‌های فعلی را جایگزین می‌کند (ادغام نمی‌کند)."),
 "hamin_backup_preview_title": ("Restore this backup?", "این پشتیبان بازیابی شود؟"),
 "hamin_backup_preview_message": ("Configs: %1$d\nSubscription entries: %2$d\nSettings included: %3$s\nData files: %4$s\n\nThe current data will be saved first, then replaced.", "کانفیگ‌ها: %1$d\nاشتراک‌ها: %2$d\nتنظیمات: %3$s\nفایل‌های داده: %4$s\n\nداده‌های فعلی ابتدا ذخیره و سپس جایگزین می‌شوند."),
+# Aurora design system: appearance settings
+"hamin_settings_appearance": ("Appearance", "ظاهر"),
+"hamin_theme_title": ("Color theme", "تم رنگی"),
+"hamin_theme_aurora_dark": ("Aurora Dark", "Aurora تیره"),
+"hamin_theme_amoled": ("Pure AMOLED", "AMOLED مشکی"),
+"hamin_theme_crystal_light": ("Crystal Light", "Crystal روشن"),
+"hamin_theme_system": ("Follow system", "پیروی از سیستم"),
+"hamin_dashboard_title": ("Dashboard style", "سبک داشبورد"),
+"hamin_dashboard_route": ("Live route", "مسیر زنده"),
+"hamin_dashboard_minimal": ("Minimal", "ساده"),
+"hamin_dashboard_desc": ("Changes only the home layout; the color theme stays separate.", "فقط چیدمان صفحهٔ خانه را تغییر می‌دهد؛ تم رنگی جداگانه است."),
 }

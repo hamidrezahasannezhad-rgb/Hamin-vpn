@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,33 +31,33 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.v2ray.ang.ui.mobile.home.aurora.MidnightAuroraTheme
 
 /**
- * HAMIN Aurora design tokens and small glass components shared by the tab screens.
- * Brand colors: #32D6C5 (teal), #68B9FF (blue), #B6E8FF (ice), #142B3A (deep slate).
+ * HAMIN Aurora colors of the current theme (Aurora Dark, Pure AMOLED or Crystal Light), read from
+ * [LocalAuroraPalette]. Names are kept from the first design so screens did not need new call sites.
  */
 object HaminColors {
-    val Teal = Color(0xFF32D6C5)
-    val Blue = Color(0xFF68B9FF)
-    val Ice = Color(0xFFB6E8FF)
-    val Slate = Color(0xFF142B3A)
-    val BackgroundTop = MidnightAuroraTheme.backgroundTop
-    val BackgroundMid = MidnightAuroraTheme.backgroundMid
-    val BackgroundBottom = MidnightAuroraTheme.backgroundBottom
-    val TextPrimary = Color.White
-    val TextSecondary = MidnightAuroraTheme.secondaryText
-    val Glass = Color(0x14FFFFFF)
-    val GlassStrong = Color(0x24FFFFFF)
-    val GlassBorder = Color(0x26FFFFFF)
-    val Success = Color(0xFF3DDC97)
-    val Danger = Color(0xFFFF8A80)
-    val Warning = Color(0xFFFFCF98)
-    val NavBackground = Color(0xF011233B)
-    val SheetBackground = Color(0xFF10243A)
+    val Teal: Color @Composable @ReadOnlyComposable get() = LocalAuroraPalette.current.primary
+    val Blue: Color @Composable @ReadOnlyComposable get() = LocalAuroraPalette.current.secondary
+    val Ice: Color @Composable @ReadOnlyComposable get() = LocalAuroraPalette.current.accentSoft
+    val BackgroundTop: Color @Composable @ReadOnlyComposable get() = LocalAuroraPalette.current.background
+    val BackgroundMid: Color @Composable @ReadOnlyComposable get() = LocalAuroraPalette.current.backgroundAccent
+    val BackgroundBottom: Color @Composable @ReadOnlyComposable get() = LocalAuroraPalette.current.background
+    val TextPrimary: Color @Composable @ReadOnlyComposable get() = LocalAuroraPalette.current.textPrimary
+    val TextSecondary: Color @Composable @ReadOnlyComposable get() = LocalAuroraPalette.current.textSecondary
+    val TextMuted: Color @Composable @ReadOnlyComposable get() = LocalAuroraPalette.current.textMuted
+    val Glass: Color @Composable @ReadOnlyComposable get() = LocalAuroraPalette.current.glass
+    val GlassStrong: Color @Composable @ReadOnlyComposable get() = LocalAuroraPalette.current.cardElevated
+    val GlassBorder: Color @Composable @ReadOnlyComposable get() = LocalAuroraPalette.current.cardStroke
+    val Success: Color @Composable @ReadOnlyComposable get() = LocalAuroraPalette.current.connected
+    val Danger: Color @Composable @ReadOnlyComposable get() = LocalAuroraPalette.current.error
+    val Warning: Color @Composable @ReadOnlyComposable get() = LocalAuroraPalette.current.warning
+    val NavBackground: Color @Composable @ReadOnlyComposable get() = LocalAuroraPalette.current.nav
+    val SheetBackground: Color @Composable @ReadOnlyComposable get() = LocalAuroraPalette.current.sheet
+    val Divider: Color @Composable @ReadOnlyComposable get() = LocalAuroraPalette.current.divider
 
     val backgroundBrush: Brush
-        get() = Brush.verticalGradient(listOf(BackgroundTop, BackgroundMid, BackgroundBottom))
+        @Composable @ReadOnlyComposable get() = LocalAuroraPalette.current.backgroundBrush
 }
 
 /** A translucent rounded card with a hairline border (glassmorphism without a blur pass, cheap on the GPU). */

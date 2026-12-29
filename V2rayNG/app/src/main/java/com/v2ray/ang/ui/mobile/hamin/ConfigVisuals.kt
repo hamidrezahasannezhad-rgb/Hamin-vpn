@@ -60,6 +60,7 @@ fun FlagBadge(code: String?, modifier: Modifier = Modifier, width: Dp = 30.dp, h
     }
 }
 
+@Composable
 fun healthColor(health: ConfigHealth): Color = when (health) {
     ConfigHealth.Available -> HaminColors.Success
     ConfigHealth.Failed -> HaminColors.Danger

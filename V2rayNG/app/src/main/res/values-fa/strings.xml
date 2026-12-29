@@ -537,10 +537,10 @@
     </string-array>
 
     <string-array name="ui_mode_night">
-        <item>پیش فرض سیستم</item>
-        <item>روشن</item>
-        <item>تاریک</item>
-        <item>AMOLED (سیاه کامل)</item>
+        <item>پیروی از سیستم</item>
+        <item>Crystal روشن</item>
+        <item>Aurora تیره</item>
+        <item>AMOLED مشکی</item>
     </string-array>
 
     <string name="routing_preset_china_whitelist">لیست سفید چین ( دور زدن سرزمین اصلی )</string>

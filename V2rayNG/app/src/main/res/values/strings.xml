@@ -541,9 +541,9 @@
 
     <string-array name="ui_mode_night">
         <item>Follow system</item>
-        <item>Light</item>
-        <item>Dark</item>
-        <item>AMOLED black</item>
+        <item>Crystal Light</item>
+        <item>Aurora Dark</item>
+        <item>Pure AMOLED</item>
     </string-array>
 
     <string name="routing_preset_china_whitelist">China Whitelist</string>

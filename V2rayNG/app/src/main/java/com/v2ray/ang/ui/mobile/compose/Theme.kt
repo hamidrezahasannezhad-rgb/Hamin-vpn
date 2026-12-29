@@ -18,118 +18,118 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.handler.AppNotificationManager
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.ui.mobile.hamin.AuroraPalette
+import com.v2ray.ang.ui.mobile.hamin.AuroraPalettes
+import com.v2ray.ang.ui.mobile.hamin.AuroraTokens
+import com.v2ray.ang.ui.mobile.hamin.LocalAuroraPalette
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /*
- * HAMIN Aurora palette. Brand: Turquoise #32D6C5, Sky Blue #68B9FF, Ice Blue #B6E8FF, Deep Navy #142B3A.
- * In the light scheme the turquoise/sky accents are darkened (#007A7A / #1F7FD1) so text on them keeps a readable
- * contrast on white; the dark scheme uses the brand colors as they are on the Aurora navy background; AMOLED is the
- * dark scheme on pure black. Dynamic (wallpaper) color is off by default so inherited screens match the Aurora home.
+ * HAMIN Aurora Material schemes, built from the design-system tokens (ui/mobile/hamin/AuroraTokens.kt) so inherited
+ * Material screens (settings, routing, backup, editors, dialogs) match the HAMIN screens:
+ * Aurora Dark (#08131F background, #102536 cards, #00D5C4 primary, #459BFF secondary), Pure AMOLED (true black) and
+ * Crystal Light (accents darkened to keep WCAG AA text contrast). Dynamic (wallpaper) color stays opt-in.
  */
-private val LightColor = lightColorScheme(
-    primary = Color(0xFF007A7A), // Deep turquoise
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFB6E8FF), // Ice Blue
-    onPrimaryContainer = Color(0xFF142B3A), // Deep Navy
-    secondary = Color(0xFF1F7FD1), // Deep sky blue
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFD3EAFF),
-    onSecondaryContainer = Color(0xFF0A2A47),
-    tertiary = Color(0xFF142B3A), // Deep Navy
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFCFE3EE),
-    onTertiaryContainer = Color(0xFF0C1C28),
-    error = Color(0xFFBA1A1A),
-    errorContainer = Color(0xFFFFDAD6),
-    onError = Color(0xFFFFFFFF),
-    onErrorContainer = Color(0xFF410002),
-    background = Color(0xFFF5FAFC),
-    onBackground = Color(0xFF142B3A),
-    surface = Color(0xFFF5FAFC),
-    onSurface = Color(0xFF142B3A),
-    surfaceVariant = Color(0xFFDDEBF0),
-    onSurfaceVariant = Color(0xFF3D5566),
-    outline = Color(0xFF6E8798),
-    outlineVariant = Color(0xFFC2D4DD),
-    inverseSurface = Color(0xFF142B3A),
-    inverseOnSurface = Color(0xFFE8F4F8),
-    inversePrimary = Color(0xFF32D6C5),
-    scrim = Color(0xFF000000),
-    surfaceTint = Color(0xFF007A7A),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF0F7FA),
-    surfaceContainer = Color(0xFFEAF3F7),
-    surfaceContainerHigh = Color(0xFFE3EEF3),
-    surfaceContainerHighest = Color(0xFFDCE9EF),
-)
+private fun auroraScheme(t: AuroraTokens) = if (t.isDark) {
+    darkColorScheme(
+        primary = Color(t.primary),
+        onPrimary = Color(t.onPrimary),
+        primaryContainer = Color(t.primary).copy(alpha = 0.22f).compositeOver(Color(t.card)),
+        onPrimaryContainer = Color(t.accentSoft),
+        secondary = Color(t.secondary),
+        onSecondary = Color(0xFF00213F),
+        secondaryContainer = Color(t.secondary).copy(alpha = 0.24f).compositeOver(Color(t.card)),
+        onSecondaryContainer = Color(t.textPrimary),
+        tertiary = Color(t.accentSoft),
+        onTertiary = Color(t.background),
+        tertiaryContainer = Color(t.cardElevated),
+        onTertiaryContainer = Color(t.textPrimary),
+        error = Color(t.error),
+        errorContainer = Color(t.error).copy(alpha = 0.24f).compositeOver(Color(t.card)),
+        onError = Color(0xFF3B0009),
+        onErrorContainer = Color(t.textPrimary),
+        background = Color(t.background),
+        onBackground = Color(t.textPrimary),
+        surface = Color(t.background),
+        onSurface = Color(t.textPrimary),
+        surfaceVariant = Color(t.cardElevated),
+        onSurfaceVariant = Color(t.textSecondary),
+        outline = Color(t.textMuted),
+        outlineVariant = Color(t.cardStroke).compositeOver(Color(t.card)),
+        inverseSurface = Color(t.textPrimary),
+        inverseOnSurface = Color(t.background),
+        inversePrimary = Color(AuroraPalettes.CrystalLight.primary),
+        scrim = Color(0xFF000000),
+        surfaceTint = Color(t.primary),
+        surfaceContainerLowest = Color(t.background),
+        surfaceContainerLow = Color(t.sheet),
+        surfaceContainer = Color(t.card),
+        surfaceContainerHigh = Color(t.cardElevated),
+        surfaceContainerHighest = Color(t.cardElevated).copy(alpha = 0.9f).compositeOver(Color(0xFF2A4256)),
+    )
+} else {
+    lightColorScheme(
+        primary = Color(t.primary),
+        onPrimary = Color(t.onPrimary),
+        primaryContainer = Color(0xFFC9F1EC),
+        onPrimaryContainer = Color(0xFF00201D),
+        secondary = Color(t.secondary),
+        onSecondary = Color(0xFFFFFFFF),
+        secondaryContainer = Color(0xFFD6E5FA),
+        onSecondaryContainer = Color(0xFF0A2A47),
+        tertiary = Color(t.accentSoft),
+        onTertiary = Color(0xFFFFFFFF),
+        tertiaryContainer = Color(0xFFCFE6EE),
+        onTertiaryContainer = Color(t.textPrimary),
+        error = Color(t.error),
+        errorContainer = Color(0xFFFFDADB),
+        onError = Color(0xFFFFFFFF),
+        onErrorContainer = Color(0xFF410009),
+        background = Color(t.background),
+        onBackground = Color(t.textPrimary),
+        surface = Color(t.background),
+        onSurface = Color(t.textPrimary),
+        surfaceVariant = Color(0xFFDDE8EE),
+        onSurfaceVariant = Color(t.textSecondary),
+        outline = Color(0xFF6E8191),
+        outlineVariant = Color(0xFFC6D5DE),
+        inverseSurface = Color(0xFF142B3A),
+        inverseOnSurface = Color(0xFFE8F4F8),
+        inversePrimary = Color(AuroraPalettes.AuroraDark.primary),
+        scrim = Color(0xFF000000),
+        surfaceTint = Color(t.primary),
+        surfaceContainerLowest = Color(0xFFFFFFFF),
+        surfaceContainerLow = Color(0xFFF7FAFC),
+        surfaceContainer = Color(0xFFEEF4F8),
+        surfaceContainerHigh = Color(0xFFE7EFF4),
+        surfaceContainerHighest = Color(0xFFE0EAF0),
+    )
+}
 
-private val DarkColor = darkColorScheme(
-    primary = Color(0xFF32D6C5), // Turquoise
-    onPrimary = Color(0xFF00302F),
-    primaryContainer = Color(0xFF00504F),
-    onPrimaryContainer = Color(0xFFB6E8FF), // Ice Blue
-    secondary = Color(0xFF68B9FF), // Sky Blue
-    onSecondary = Color(0xFF00315A),
-    secondaryContainer = Color(0xFF0D4A7A),
-    onSecondaryContainer = Color(0xFFD3EAFF),
-    tertiary = Color(0xFFB6E8FF), // Ice Blue
-    onTertiary = Color(0xFF142B3A), // Deep Navy
-    tertiaryContainer = Color(0xFF1E4053),
-    onTertiaryContainer = Color(0xFFD8F5FA),
-    error = Color(0xFFFFB4AB),
-    errorContainer = Color(0xFF93000A),
-    onError = Color(0xFF690005),
-    onErrorContainer = Color(0xFFFFDAD6),
-    background = Color(0xFF091326), // Aurora navy (home background top)
-    onBackground = Color(0xFFE3EEF4),
-    surface = Color(0xFF0B1A2C),
-    onSurface = Color(0xFFE3EEF4),
-    surfaceVariant = Color(0xFF1E3446),
-    onSurfaceVariant = Color(0xFFB9CDE0),
-    outline = Color(0xFF6F8CA2),
-    outlineVariant = Color(0xFF2A4256),
-    inverseSurface = Color(0xFFE3EEF4),
-    inverseOnSurface = Color(0xFF142B3A),
-    inversePrimary = Color(0xFF007A7A),
-    scrim = Color(0xFF000000),
-    surfaceTint = Color(0xFF32D6C5),
-    surfaceContainerLowest = Color(0xFF050E1D),
-    surfaceContainerLow = Color(0xFF0E1F33),
-    surfaceContainer = Color(0xFF12253A),
-    surfaceContainerHigh = Color(0xFF183044),
-    surfaceContainerHighest = Color(0xFF1E3A50),
-)
+private val LightColor = auroraScheme(AuroraPalettes.CrystalLight)
+private val DarkColor = auroraScheme(AuroraPalettes.AuroraDark)
 
 /** HAMIN: the dark scheme on pure black, for OLED screens (theme mode "3"). */
-private val AmoledColor = DarkColor.copy(
-    background = Color(0xFF000000),
-    surface = Color(0xFF000000),
-    surfaceVariant = Color(0xFF14212D),
-    outlineVariant = Color(0xFF22323F),
-    surfaceContainerLowest = Color(0xFF000000),
-    surfaceContainerLow = Color(0xFF070C12),
-    surfaceContainer = Color(0xFF0B131C),
-    surfaceContainerHigh = Color(0xFF111C27),
-    surfaceContainerHighest = Color(0xFF172433),
-)
+private val AmoledColor = auroraScheme(AuroraPalettes.PureAmoled)
 
 // Semantic Colors (HAMIN: brand accents instead of the inherited orange)
-val colorPing = Color(0xFF12B886) // Green
-val colorPingRed = Color(0xFFFF4D6D) // Red
-val colorConfigType = Color(0xFF68B9FF) // Sky Blue
-val colorFabActive = Color(0xFF32D6C5) // Turquoise
+val colorPing = Color(0xFF24D6A0) // Aurora connected
+val colorPingRed = Color(0xFFFF6577) // Aurora error
+val colorConfigType = Color(0xFF459BFF) // Aurora secondary
+val colorFabActive = Color(0xFF00D5C4) // Aurora primary
 val colorFabInactiveLight = Color(0xFF9CB0BD) // Gray-blue
 val colorFabInactiveDark = Color(0xFF4A6070) // Dark gray-blue
 val dividerColorLight = Color(0xFFD5E3EA)
-val dividerColorDark = Color(0xFF223748)
+val dividerColorDark = Color(0xFF1E3447)
 
 object ThemeManager {
     private val _themeMode = MutableStateFlow(
@@ -204,22 +204,29 @@ fun AppTheme(
         darkTheme -> DarkColor
         else -> LightColor
     }
+    val auroraPalette = AuroraPalette.of(
+        when {
+            darkTheme && amoled -> AuroraPalettes.PureAmoled
+            darkTheme -> AuroraPalettes.AuroraDark
+            else -> AuroraPalettes.CrystalLight
+        }
+    )
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
             val activity = view.context as? Activity ?: return@SideEffect
             val window = activity.window
             WindowCompat.getInsetsController(window, view).apply {
-                // The five-tab Aurora shell has its own dark surface even in explicit light mode.
-                val darkSurface = darkTheme || activity is com.v2ray.ang.ui.mobile.main.MainActivity
-                isAppearanceLightStatusBars = !darkSurface
-                isAppearanceLightNavigationBars = !darkSurface
+                // Every screen, the five-tab Aurora shell included, follows the chosen theme.
+                isAppearanceLightStatusBars = !darkTheme
+                isAppearanceLightNavigationBars = !darkTheme
             }
         }
     }
 
     CompositionLocalProvider(
         LocalDarkTheme provides darkTheme,
+        LocalAuroraPalette provides auroraPalette,
         LocalAppNotification provides AppNotificationManager
     ) {
         MaterialTheme(

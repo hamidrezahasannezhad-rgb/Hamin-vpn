@@ -33,6 +33,10 @@
     <string name="hamin_copy_links">کپی لینک‌ها</string>
     <string name="hamin_country_count">%1$d کانفیگ (کشور از روی نام کانفیگ‌ها)</string>
     <string name="hamin_country_declared_note">کشور، همان کشور اعلام‌شده در نام کانفیگ است؛ خروجی واقعی پس از اتصال بررسی می‌شود.</string>
+    <string name="hamin_dashboard_desc">فقط چیدمان صفحهٔ خانه را تغییر می‌دهد؛ تم رنگی جداگانه است.</string>
+    <string name="hamin_dashboard_minimal">ساده</string>
+    <string name="hamin_dashboard_route">مسیر زنده</string>
+    <string name="hamin_dashboard_title">سبک داشبورد</string>
     <string name="hamin_delete_message">%1$d کانفیگ حذف می‌شود. سرور انتخاب‌شده حذف نمی‌شود.</string>
     <string name="hamin_delete_title">کانفیگ‌ها حذف شوند؟</string>
     <string name="hamin_disconnect">قطع اتصال</string>
@@ -105,6 +109,7 @@
     <string name="hamin_servers_empty">هنوز کانفیگی نیست. یک اشتراک اضافه یا کانفیگ وارد کنید.</string>
     <string name="hamin_servers_empty_filtered">موردی با این فیلترها پیدا نشد.</string>
     <string name="hamin_settings_about">درباره</string>
+    <string name="hamin_settings_appearance">ظاهر</string>
     <string name="hamin_settings_backup_desc">فایل محلی یا WebDAV؛ شامل کانفیگ‌ها و تنظیمات</string>
     <string name="hamin_settings_connection">اتصال</string>
     <string name="hamin_settings_data">داده‌ها</string>
@@ -157,6 +162,11 @@
     <string name="hamin_test_tcp_one">پینگ TCP</string>
     <string name="hamin_test_tcp_selected">پینگ TCP</string>
     <string name="hamin_test_tcp_shown">پینگ TCP — نمایش‌داده‌شده‌ها (%1$d)</string>
+    <string name="hamin_theme_amoled">AMOLED مشکی</string>
+    <string name="hamin_theme_aurora_dark">Aurora تیره</string>
+    <string name="hamin_theme_crystal_light">Crystal روشن</string>
+    <string name="hamin_theme_system">پیروی از سیستم</string>
+    <string name="hamin_theme_title">تم رنگی</string>
     <string name="hamin_toggle_favorite">علاقه‌مندی</string>
     <string name="hamin_tools_connection_test">تست اتصال (تأخیر + IP خروجی)</string>
     <string name="hamin_tools_connection_test_desc">یک درخواست از طریق تونل فعال می‌فرستد و IP خروجی را می‌خواند.</string>

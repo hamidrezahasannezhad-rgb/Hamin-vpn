@@ -33,6 +33,10 @@
     <string name="hamin_copy_links">Copy links</string>
     <string name="hamin_country_count">%1$d configs (country taken from the config names)</string>
     <string name="hamin_country_declared_note">Country is the one declared in each config\'s name; the real exit is checked after connecting.</string>
+    <string name="hamin_dashboard_desc">Changes only the home layout; the color theme stays separate.</string>
+    <string name="hamin_dashboard_minimal">Minimal</string>
+    <string name="hamin_dashboard_route">Live route</string>
+    <string name="hamin_dashboard_title">Dashboard style</string>
     <string name="hamin_delete_message">%1$d config(s) will be deleted. The selected server is never deleted.</string>
     <string name="hamin_delete_title">Delete configs?</string>
     <string name="hamin_disconnect">Disconnect</string>
@@ -105,6 +109,7 @@
     <string name="hamin_servers_empty">No configs yet. Add a subscription or import a config.</string>
     <string name="hamin_servers_empty_filtered">Nothing matches these filters.</string>
     <string name="hamin_settings_about">About</string>
+    <string name="hamin_settings_appearance">Appearance</string>
     <string name="hamin_settings_backup_desc">Local file or WebDAV; includes configs and settings</string>
     <string name="hamin_settings_connection">Connection</string>
     <string name="hamin_settings_data">Data</string>
@@ -157,6 +162,11 @@
     <string name="hamin_test_tcp_one">TCP ping</string>
     <string name="hamin_test_tcp_selected">TCP ping</string>
     <string name="hamin_test_tcp_shown">TCP ping — shown (%1$d)</string>
+    <string name="hamin_theme_amoled">Pure AMOLED</string>
+    <string name="hamin_theme_aurora_dark">Aurora Dark</string>
+    <string name="hamin_theme_crystal_light">Crystal Light</string>
+    <string name="hamin_theme_system">Follow system</string>
+    <string name="hamin_theme_title">Color theme</string>
     <string name="hamin_toggle_favorite">Favorite</string>
     <string name="hamin_tools_connection_test">Connection test (delay + exit IP)</string>
     <string name="hamin_tools_connection_test_desc">Runs a request through the active tunnel and reads the exit IP.</string>
