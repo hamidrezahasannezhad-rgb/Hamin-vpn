@@ -34,6 +34,25 @@ class V3LabAiTest {
         assertEquals(DecisionAction.ROLLBACK, tiny.action)
     }
 
+    @Test fun throughputIsScoredAndCanDecideATrial() {
+        val low = measured(10, 0, 300, jitter = 20, kbps = 100)
+        val high = measured(10, 0, 300, jitter = 20, kbps = 100_000)
+        val unknown = LabMeasurement(TrialStatus.VERIFIED, 10, 0, 300, 20, null, 0)
+        val lowScore = LabEngine.score(low)!!
+        val highScore = LabEngine.score(high)!!
+        val unknownScore = LabEngine.score(unknown)!!
+        assertTrue(highScore > lowScore)
+        assertTrue(highScore - lowScore > 4.0)
+        assertTrue(unknownScore < lowScore)
+        val keep = LabEngine.decide(low, high)
+        assertEquals(DecisionAction.KEEP, keep.action)
+        assertEquals(DecisionReason.IMPROVED, keep.reason)
+        assertEquals(highScore, keep.scoreAfter!!, 1e-9)
+        val drop = LabEngine.decide(high, low)
+        assertEquals(DecisionAction.ROLLBACK, drop.action)
+        assertEquals(DecisionReason.NO_MEASURABLE_GAIN, drop.reason)
+    }
+
     @Test fun failedOrUnverifiedTrialIsRolledBack() {
         val base = measured(9, 1, 400)
         assertEquals(DecisionAction.ROLLBACK, LabEngine.decide(base, measured(0, 5, 0)).action)
