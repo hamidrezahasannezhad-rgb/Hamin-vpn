@@ -98,7 +98,7 @@ class AndroidEngineAutoActions(
                 TrialVariable.IP_VERSION -> {
                     val ipv6 = candidate.value != "ipv4"
                     val prefer = candidate.value == "ipv6"
-                    val oldIpv6 = MmkvManager.decodeSettingsBool(AppConfig.PREF_IPV6_ENABLED, true)
+                    val oldIpv6 = MmkvManager.decodeSettingsBool(AppConfig.PREF_IPV6_ENABLED, AppConfig.DEFAULT_IPV6_ENABLED)
                     val oldPrefer = MmkvManager.decodeSettingsBool(AppConfig.PREF_PREFER_IPV6, false)
                     remember(candidate.value) {
                         MmkvManager.encodeSettings(AppConfig.PREF_IPV6_ENABLED, oldIpv6)
