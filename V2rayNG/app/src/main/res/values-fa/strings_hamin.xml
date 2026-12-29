@@ -39,6 +39,7 @@
     <string name="hamin_dashboard_title">سبک داشبورد</string>
     <string name="hamin_delete_message">%1$d کانفیگ حذف می‌شود. سرور انتخاب‌شده حذف نمی‌شود.</string>
     <string name="hamin_delete_title">کانفیگ‌ها حذف شوند؟</string>
+    <string name="hamin_destination">مقصد</string>
     <string name="hamin_disconnect">قطع اتصال</string>
     <string name="hamin_dismiss">بستن</string>
     <string name="hamin_download">دانلود</string>
@@ -82,6 +83,8 @@
     <string name="hamin_import_valid">کانفیگ معتبر جدید: %1$d</string>
     <string name="hamin_licenses_libraries">مجوز کتابخانه‌های اندروید</string>
     <string name="hamin_licenses_title">مجوزهای متن‌باز</string>
+    <string name="hamin_live_route_hint">برای نمایش نقطهٔ شروع مسیر، IP خود را بررسی کنید.</string>
+    <string name="hamin_live_route_title">مسیر زنده HAMIN</string>
     <string name="hamin_map_disclaimer">موقعیت تقریبی بر اساس IP و صرفاً نمایشی است؛ نه موقعیت فیزیکی و نه مسیر واقعی عبور ترافیک.</string>
     <string name="hamin_map_exit">خروجی</string>
     <string name="hamin_map_origin">مبدأ</string>
@@ -124,6 +127,8 @@
     <string name="hamin_state_connected">متصل</string>
     <string name="hamin_state_connecting">در حال اتصال…</string>
     <string name="hamin_state_disconnected">قطع</string>
+    <string name="hamin_state_error">اتصال برقرار نشد</string>
+    <string name="hamin_state_error_hint">برای تلاش دوباره لمس کنید یا سرور دیگری انتخاب کنید</string>
     <string name="hamin_sub_add">افزودن اشتراک</string>
     <string name="hamin_sub_available">سالم %1$d</string>
     <string name="hamin_sub_delete_message">«%1$s» و کانفیگ‌های آن حذف می‌شود.</string>
@@ -147,6 +152,7 @@
     <string name="hamin_tab_settings">تنظیمات</string>
     <string name="hamin_tab_subscriptions">اشتراک‌ها</string>
     <string name="hamin_tab_tools">ابزارها</string>
+    <string name="hamin_tap_to_connect">برای اتصال لمس کنید</string>
     <string name="hamin_test_cancel">لغو تست</string>
     <string name="hamin_test_connection">تست اتصال</string>
     <string name="hamin_test_country">تست همه</string>

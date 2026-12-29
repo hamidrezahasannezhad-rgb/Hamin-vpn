@@ -1,7 +1,7 @@
 package com.v2ray.ang.ui.mobile.hamin
 
 import android.provider.Settings
-import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
@@ -160,6 +160,6 @@ object AuroraAnim {
     const val LONG = 520
 
     /** A tween, or an instant change when animations are off. */
-    fun <T> spec(reducedMotion: Boolean, durationMs: Int = MEDIUM): AnimationSpec<T> =
+    fun <T> spec(reducedMotion: Boolean, durationMs: Int = MEDIUM): FiniteAnimationSpec<T> =
         if (reducedMotion) snap() else tween(durationMs)
 }

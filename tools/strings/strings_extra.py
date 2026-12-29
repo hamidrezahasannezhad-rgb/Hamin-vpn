@@ -82,4 +82,11 @@ extra = {
 "hamin_dashboard_route": ("Live route", "مسیر زنده"),
 "hamin_dashboard_minimal": ("Minimal", "ساده"),
 "hamin_dashboard_desc": ("Changes only the home layout; the color theme stays separate.", "فقط چیدمان صفحهٔ خانه را تغییر می‌دهد؛ تم رنگی جداگانه است."),
+# Aurora dashboard and live route
+"hamin_state_error": ("Couldn't connect", "اتصال برقرار نشد"),
+"hamin_state_error_hint": ("Tap to try again, or choose another server", "برای تلاش دوباره لمس کنید یا سرور دیگری انتخاب کنید"),
+"hamin_tap_to_connect": ("Tap to connect", "برای اتصال لمس کنید"),
+"hamin_destination": ("Destination", "مقصد"),
+"hamin_live_route_title": ("HAMIN Live Route", "مسیر زنده HAMIN"),
+"hamin_live_route_hint": ("Check your IP to show where the route starts.", "برای نمایش نقطهٔ شروع مسیر، IP خود را بررسی کنید."),
 }

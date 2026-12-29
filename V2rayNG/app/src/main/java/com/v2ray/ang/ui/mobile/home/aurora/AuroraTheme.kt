@@ -3,10 +3,11 @@ package com.v2ray.ang.ui.mobile.home.aurora
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.v2ray.ang.ui.mobile.hamin.AuroraPalette
 
 /**
- * One theme definition for the HAMIN home screen. Colors, dimensions, imagery and motion live here,
- * so later themes can be added without touching layout code. Theme 1: Midnight Aurora.
+ * Home screen theme: colors from the active design-system palette plus the home's dimensions and motion.
+ * Built by [auroraHomeTheme] for Aurora Dark, Pure AMOLED and Crystal Light alike.
  */
 data class AuroraTheme(
     val id: String,
@@ -16,55 +17,64 @@ data class AuroraTheme(
     val accent: Color,
     val accentSoft: Color,
     val warm: Color,
+    val textPrimary: Color,
     val secondaryText: Color,
     val cardBackground: Color,
     val cardBorder: Color,
-    val haloDim: Color,
+    val connected: Color,
+    val error: Color,
+    val idle: Color,
+    val mapDot: Color,
     val horizontalMargin: Dp,
     val cardRadius: Dp,
     val buttonWidthFraction: Float,
     val hWidthFraction: Float,
-    val mapDotAlpha: Float,
     val motion: AuroraMotion,
 )
 
+/** Durations of the home screen's motion. All of them are skipped when system animations are off. */
 data class AuroraMotion(
-    val haloRotateMs: Long,
+    /** One turn of the arc that spins only while connecting. */
+    val haloRotateMs: Int,
+    /** The light that travels the route while connected and visible. */
     val lightTravelMs: Long,
     val routeFadeMs: Int,
-    val flagPeriodMs: Long,
+    /** One-shot draw-in of the route when both ends are known. */
+    val routeDrawMs: Int,
     val flagSwitchMs: Int,
-    val flagAmplitude: Float,
-    val flagAmplitudePeak: Float,
+    /** Frame interval of the route light: ~30 fps is smooth enough and halves GPU work on 120 Hz screens. */
+    val routeFrameMs: Long,
 )
 
-val MidnightAuroraTheme = AuroraTheme(
-    id = "midnight_aurora",
-    backgroundTop = Color(0xFF091326),
-    backgroundMid = Color(0xFF10243A),
-    backgroundBottom = Color(0xFF070F1E),
-    accent = Color(0xFF32D6C5),
-    accentSoft = Color(0xFFB6E8FF),
-    warm = Color(0xFF8DCBFF),
-    secondaryText = Color(0xFFB9CDE0),
-    cardBackground = Color(0x0FFFFFFF),
-    cardBorder = Color(0x1FFFFFFF),
-    haloDim = Color(0xFF234A63),
+fun auroraHomeTheme(palette: AuroraPalette): AuroraTheme = AuroraTheme(
+    id = palette.tokens.id.name,
+    backgroundTop = palette.background,
+    backgroundMid = palette.backgroundAccent,
+    backgroundBottom = palette.background,
+    accent = palette.primary,
+    accentSoft = palette.accentSoft,
+    warm = palette.secondary,
+    textPrimary = palette.textPrimary,
+    secondaryText = palette.textSecondary,
+    cardBackground = palette.glass,
+    cardBorder = palette.cardStroke,
+    connected = palette.connected,
+    error = palette.error,
+    idle = palette.textMuted,
+    mapDot = palette.mapDot,
     horizontalMargin = 20.dp,
     cardRadius = 22.dp,
-    buttonWidthFraction = 0.39f,
-    hWidthFraction = 0.77f,
-    mapDotAlpha = 0.29f,
+    buttonWidthFraction = 0.42f,
+    hWidthFraction = 0.62f,
     motion = AuroraMotion(
-        haloRotateMs = 2600L,
-        lightTravelMs = 3600L,
-        routeFadeMs = 250,
-        flagPeriodMs = 2100L,
-        flagSwitchMs = 460,
-        flagAmplitude = 3.25f,
-        flagAmplitudePeak = 6f,
+        haloRotateMs = 1400,
+        lightTravelMs = 3200L,
+        routeFadeMs = 280,
+        routeDrawMs = 900,
+        flagSwitchMs = 320,
+        routeFrameMs = 33L,
     ),
 )
 
-/** Themes registered for the home screen. Only Theme 1 ships in this mission. */
-val AuroraThemes: List<AuroraTheme> = listOf(MidnightAuroraTheme)
+/** Theme 1 as first shipped (Aurora Dark). Kept for callers that need a theme outside a composition. */
+val MidnightAuroraTheme: AuroraTheme = auroraHomeTheme(AuroraPalette.AuroraDark)

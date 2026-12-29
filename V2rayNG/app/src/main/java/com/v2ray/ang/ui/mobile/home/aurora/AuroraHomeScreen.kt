@@ -1,17 +1,28 @@
 package com.v2ray.ang.ui.mobile.home.aurora
 
-import android.graphics.Bitmap
-import android.graphics.Canvas as AndroidCanvas
-import android.graphics.Paint
-import android.provider.Settings
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,17 +43,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -51,7 +60,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -60,44 +68,50 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.core.CoreServiceManager
 import com.v2ray.ang.handler.SpeedtestManager
+import com.v2ray.ang.ui.mobile.hamin.Aurora
+import com.v2ray.ang.ui.mobile.hamin.AuroraAlertDialog
+import com.v2ray.ang.ui.mobile.hamin.AuroraAnim
+import com.v2ray.ang.ui.mobile.hamin.AuroraBottomSheet
 import com.v2ray.ang.ui.mobile.hamin.CountryResolver
+import com.v2ray.ang.ui.mobile.hamin.DashboardStyle
+import com.v2ray.ang.ui.mobile.hamin.DashboardStyleManager
 import com.v2ray.ang.ui.mobile.hamin.FlagBadge
 import com.v2ray.ang.ui.mobile.hamin.HaminActionButton
 import com.v2ray.ang.ui.mobile.hamin.HaminChip
 import com.v2ray.ang.ui.mobile.hamin.HaminColors
 import com.v2ray.ang.ui.mobile.hamin.MiniTag
 import com.v2ray.ang.ui.mobile.hamin.SearchField
+import com.v2ray.ang.ui.mobile.hamin.StatusPill
 import com.v2ray.ang.ui.mobile.hamin.healthColor
 import com.v2ray.ang.ui.mobile.hamin.isAnyVpnActive
 import com.v2ray.ang.ui.mobile.hamin.pingText
 import com.v2ray.ang.ui.mobile.hamin.rememberFlagBitmap
+import com.v2ray.ang.ui.mobile.hamin.rememberIsResumed
+import com.v2ray.ang.ui.mobile.hamin.rememberReducedMotion
 import com.v2ray.ang.ui.mobile.main.MainAction
 import com.v2ray.ang.ui.mobile.main.MainStatus
 import com.v2ray.ang.ui.mobile.main.component.MainDestination
@@ -105,90 +119,19 @@ import com.v2ray.ang.vm.ConfigEntry
 import com.v2ray.ang.vm.ConfigHealth
 import com.v2ray.ang.vm.MainViewModel
 import java.util.Locale
-import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.roundToInt
-import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class AuroraConnectionState { Disconnected, Connecting, Connected }
-
-@Composable
-private fun rememberIsResumed(): Boolean {
-    val owner = LocalLifecycleOwner.current
-    var resumed by remember { mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
-    DisposableEffect(owner) {
-        val observer = LifecycleEventObserver { _, _ ->
-            resumed = owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-        }
-        owner.lifecycle.addObserver(observer)
-        onDispose { owner.lifecycle.removeObserver(observer) }
-    }
-    return resumed
-}
-
-@Composable
-private fun rememberReducedMotion(): Boolean {
-    val context = LocalContext.current
-    return remember(context) {
-        runCatching {
-            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-        }.getOrDefault(false)
-    }
-}
-
-@Composable
-private fun rememberAuroraClock(active: Boolean, reducedMotion: Boolean): Long {
-    var timeMs by remember { mutableStateOf(0L) }
-    LaunchedEffect(active, reducedMotion) {
-        if (!active || reducedMotion) return@LaunchedEffect
-        var last = withFrameNanos { it }
-        while (true) {
-            withFrameNanos { now ->
-                timeMs += ((now - last) / 1_000_000L).coerceAtLeast(0L)
-                last = now
-            }
-        }
-    }
-    return timeMs
-}
-
-@Composable
-private fun rememberMapBitmap(theme: AuroraTheme): ImageBitmap {
-    return remember(theme) {
-        val w = AuroraMapData.REF_WIDTH.toInt()
-        val h = AuroraMapData.REF_HEIGHT.toInt()
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val canvas = AndroidCanvas(bmp)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.argb((theme.mapDotAlpha * 255).toInt(), 0x7C, 0xC7, 0xE0)
-            style = Paint.Style.FILL
-        }
-        val step = AuroraMapData.DOT_STEP
-        AuroraMapData.dotRows.forEachIndexed { rowIndex, row ->
-            row.forEachIndexed { colIndex, ch ->
-                if (ch == '#') {
-                    canvas.drawCircle(colIndex * step + step / 2f, rowIndex * step + step / 2f, 1.15f, paint)
-                }
-            }
-        }
-        bmp.asImageBitmap()
-    }
-}
-
-/** Reference-frame position of a country on the dotted map (same projection the map image uses). */
-private fun refPoint(country: AuroraCountry): Offset =
-    Offset(190f + 1.18f * country.longitude, 135f - 1.18f * country.latitude)
+internal enum class AuroraConnectionState { Disconnected, Connecting, Connected, Error }
 
 /**
  * HAMIN home. Shows the server that is actually selected (by GUID, across all subscriptions), real test results only,
  * the exit IP/country looked up through the tunnel after connecting, and the user's own IP only after an explicit,
  * consented check while no VPN is active. Unknown values stay "Unknown"; the map is a visual aid, not a location.
+ * Layout follows the dashboard style setting; colors follow the color theme (independent settings).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -200,7 +143,9 @@ fun AuroraHomeScreen(
     onOpenSettingsTab: () -> Unit = { onNavigate(MainDestination.Settings) },
     contentPadding: PaddingValues = PaddingValues(bottom = 108.dp),
 ) {
-    val theme = MidnightAuroraTheme
+    val palette = Aurora.palette
+    val theme = remember(palette) { auroraHomeTheme(palette) }
+    val dashboardStyle by DashboardStyleManager.style.collectAsStateWithLifecycle()
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -212,26 +157,31 @@ fun AuroraHomeScreen(
     val isRunning = uiState.isRunning
     val status = uiState.status
     var togglePending by remember { mutableStateOf(false) }
+    // A start request that did not bring the service up within the wait shows an error until the next tap.
+    var connectFailed by remember { mutableStateOf(false) }
     // Test states (Testing / TestProgress / ConnectionTest) while running are still a connected service: they do not
     // mean "connecting" (fixes the old mapping that showed Connecting… during tests).
     val connectionState = when {
         isRunning && status is MainStatus.Connecting -> AuroraConnectionState.Connecting
         isRunning -> AuroraConnectionState.Connected
         togglePending -> AuroraConnectionState.Connecting
+        connectFailed -> AuroraConnectionState.Error
         else -> AuroraConnectionState.Disconnected
     }
-    LaunchedEffect(isRunning) { togglePending = false }
+    LaunchedEffect(isRunning) {
+        togglePending = false
+        if (isRunning) connectFailed = false
+    }
     LaunchedEffect(togglePending) {
         if (togglePending) {
             delay(15_000L)
+            if (togglePending && !mainViewModel.uiState.value.isRunning) connectFailed = true
             togglePending = false
         }
     }
 
     val resumed = rememberIsResumed()
     val reducedMotion = rememberReducedMotion()
-    val clockActive = resumed && connectionState != AuroraConnectionState.Disconnected
-    val animTime = rememberAuroraClock(active = clockActive, reducedMotion = reducedMotion)
 
     // Exit: only from the current-server test through the tunnel (delay, then IP lookup).
     val exitTest = uiState.lastConnectionTest?.takeIf { connectionState == AuroraConnectionState.Connected }
@@ -257,10 +207,6 @@ fun AuroraHomeScreen(
     var showOriginConsent by remember { mutableStateOf(false) }
 
     var showServerPicker by remember { mutableStateOf(false) }
-    val countryByCode = remember { AuroraMapData.countries.associateBy { it.code } }
-    val originCountry = countryByCode[originCode.ifEmpty { null }]
-    val exitCountry = exitCode?.let { countryByCode[it] }
-    val exitFlag = rememberFlagBitmap(exitCode)
 
     // Real session timer, counted from the moment the service is confirmed connected.
     var sessionStart by remember { mutableStateOf(0L) }
@@ -327,55 +273,35 @@ fun AuroraHomeScreen(
         }
     }
 
-    val routeAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
-    val flagAlpha = remember { androidx.compose.animation.core.Animatable(1f) }
-    LaunchedEffect(originCode, exitCode, connectionState) {
-        val target = when (connectionState) {
-            AuroraConnectionState.Connected -> 1f
-            AuroraConnectionState.Disconnected -> 0.18f
-            else -> 0.45f
-        }
-        routeAlpha.animateTo(target, androidx.compose.animation.core.tween(theme.motion.routeFadeMs))
-    }
-    LaunchedEffect(exitCode) {
-        if (!exitCode.isNullOrEmpty()) {
-            flagAlpha.snapTo(0f)
-            flagAlpha.animateTo(1f, androidx.compose.animation.core.tween(theme.motion.flagSwitchMs))
-        }
-    }
-
     val connectingText = (status as? MainStatus.Connecting)?.message?.takeIf { it.isNotBlank() }
         ?: stringResource(R.string.hamin_state_connecting)
     val statusText = when (connectionState) {
         AuroraConnectionState.Connected -> stringResource(R.string.hamin_state_connected)
-        AuroraConnectionState.Connecting -> connectingText
+        AuroraConnectionState.Connecting -> stringResource(R.string.hamin_state_connecting)
         AuroraConnectionState.Disconnected -> stringResource(R.string.hamin_state_disconnected)
+        AuroraConnectionState.Error -> stringResource(R.string.hamin_state_error)
     }
     val statusColor = when (connectionState) {
-        AuroraConnectionState.Connected -> theme.accent
-        AuroraConnectionState.Connecting -> theme.accentSoft
+        AuroraConnectionState.Connected -> theme.connected
+        AuroraConnectionState.Connecting -> theme.accent
         AuroraConnectionState.Disconnected -> theme.secondaryText
+        AuroraConnectionState.Error -> theme.error
     }
-    val buttonDiameter = (configuration.screenWidthDp.dp * theme.buttonWidthFraction).coerceIn(140.dp, 240.dp)
+    val buttonDiameter = (configuration.screenWidthDp.dp * theme.buttonWidthFraction).coerceIn(140.dp, 220.dp)
     val unknown = stringResource(R.string.hamin_unknown)
 
     if (showOriginConsent) {
         val otherVpn = remember { isAnyVpnActive(context) }
-        AlertDialog(
+        AuroraAlertDialog(
+            title = stringResource(R.string.hamin_origin_check_title),
+            message = stringResource(R.string.hamin_origin_check_message) +
+                if (otherVpn) "\n\n" + stringResource(R.string.hamin_origin_other_vpn) else "",
+            confirmText = stringResource(R.string.hamin_origin_check_confirm),
+            dismissText = stringResource(R.string.action_cancel),
             onDismissRequest = { showOriginConsent = false },
-            containerColor = HaminColors.SheetBackground,
-            title = { Text(stringResource(R.string.hamin_origin_check_title), color = Color.White) },
-            text = {
-                Text(
-                    stringResource(R.string.hamin_origin_check_message) +
-                        if (otherVpn) "\n\n" + stringResource(R.string.hamin_origin_other_vpn) else "",
-                    color = HaminColors.TextSecondary
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showOriginConsent = false
-                    if (mainViewModel.uiState.value.isRunning) return@TextButton
+            onConfirm = {
+                showOriginConsent = false
+                if (!mainViewModel.uiState.value.isRunning) {
                     originChecking = true
                     originFailed = false
                     scope.launch {
@@ -389,20 +315,13 @@ fun AuroraHomeScreen(
                             originIp = info.ipAddress.orEmpty()
                         }
                     }
-                }) { Text(stringResource(R.string.hamin_origin_check_confirm), color = HaminColors.Teal) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showOriginConsent = false }) { Text(stringResource(R.string.action_cancel), color = HaminColors.TextSecondary) }
+                }
             }
         )
     }
 
     if (showServerPicker) {
-        ModalBottomSheet(
-            onDismissRequest = { showServerPicker = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = HaminColors.SheetBackground,
-        ) {
+        AuroraBottomSheet(onDismissRequest = { showServerPicker = false }) {
             ServerPickerSheet(
                 entries = catalog.entries,
                 testing = catalog.testing,
@@ -418,6 +337,14 @@ fun AuroraHomeScreen(
             )
         }
     }
+
+    val cardShape = RoundedCornerShape(theme.cardRadius)
+    val cardModifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = theme.horizontalMargin)
+        .clip(cardShape)
+        .background(theme.cardBackground)
+        .border(1.dp, theme.cardBorder, cardShape)
 
     Box(
         modifier = Modifier
@@ -435,20 +362,20 @@ fun AuroraHomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = theme.horizontalMargin, end = theme.horizontalMargin, top = 18.dp, bottom = 4.dp),
+                    .padding(start = theme.horizontalMargin, end = 8.dp, top = 14.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Image(
                     painter = painterResource(R.drawable.h_glass),
                     contentDescription = null,
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(36.dp)
                 )
                 Spacer(Modifier.width(10.dp))
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(text = "HAMIN", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.width(8.dp))
-                        Text(text = "VPN", color = theme.accent, fontSize = 24.sp, fontWeight = FontWeight.Light, letterSpacing = 2.sp)
+                        Text(text = "HAMIN", color = theme.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.width(6.dp))
+                        Text(text = "VPN", color = theme.accent, fontSize = 22.sp, fontWeight = FontWeight.Light, letterSpacing = 2.sp)
                     }
                 }
                 Spacer(Modifier.weight(1f))
@@ -456,193 +383,85 @@ fun AuroraHomeScreen(
                     Icon(
                         painter = painterResource(R.drawable.ic_settings_24dp),
                         contentDescription = stringResource(R.string.hamin_tab_settings),
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-            }
-
-            // The map represents this connection only. Country browsing lives in Servers.
-            AuroraMap(
-                theme = theme,
-                origin = originCountry,
-                dest = exitCountry,
-                destFlag = exitFlag,
-                animTimeMs = animTime,
-                reducedMotion = reducedMotion,
-                routeAlpha = routeAlpha.value,
-                flagAlpha = flagAlpha.value,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(AuroraMapData.REF_WIDTH / AuroraMapData.REF_HEIGHT)
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = theme.horizontalMargin),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.hamin_map_origin) + ": " + when {
-                            originChecking -> stringResource(R.string.hamin_checking)
-                            originCode.isNotEmpty() -> CountryResolver.displayName(originCode)
-                            else -> unknown
-                        },
-                        color = theme.secondaryText,
-                        fontSize = 12.sp
-                    )
-                    Text(
-                        text = stringResource(R.string.hamin_map_exit) + ": " +
-                            (exitCode?.let { CountryResolver.displayName(it) } ?: unknown),
-                        color = theme.secondaryText,
-                        fontSize = 12.sp
-                    )
-                }
-                if (!isRunning) {
-                    Text(
-                        text = stringResource(R.string.hamin_origin_check_button),
-                        color = theme.accent,
-                        fontSize = 12.sp,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(enabled = !originChecking) { showOriginConsent = true }
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                    )
-                }
-            }
-            if (originFailed) {
-                Text(
-                    text = stringResource(R.string.hamin_origin_check_failed),
-                    color = HaminColors.Danger,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(horizontal = theme.horizontalMargin)
-                )
-            }
-            Text(
-                text = stringResource(R.string.hamin_map_disclaimer),
-                color = theme.secondaryText.copy(alpha = 0.82f),
-                fontSize = 10.sp,
-                modifier = Modifier.padding(horizontal = theme.horizontalMargin, vertical = 2.dp)
-            )
-            val declared = selectedEntry?.countryCode
-            if (declared != null && exitCode != null && declared != exitCode) {
-                Text(
-                    text = stringResource(
-                        R.string.hamin_exit_mismatch,
-                        CountryResolver.displayName(declared),
-                        CountryResolver.displayName(exitCode)
-                    ),
-                    modifier = Modifier.padding(horizontal = theme.horizontalMargin, vertical = 4.dp),
-                    color = HaminColors.Warning,
-                    fontSize = 12.sp
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-
-            // Connect button with glass H and halo
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                val haloDegrees = if (reducedMotion) 0f else (animTime % theme.motion.haloRotateMs) / theme.motion.haloRotateMs.toFloat() * 360f
-                val connectLabel = stringResource(if (isRunning) R.string.hamin_disconnect else R.string.hamin_connect)
-                Box(
-                    modifier = Modifier
-                        .size(buttonDiameter)
-                        .clip(CircleShape)
-                        .clickable {
-                            if (connectionState != AuroraConnectionState.Connecting && !togglePending) {
-                                togglePending = !isRunning
-                                onAction(MainAction.ToggleService)
-                            }
-                        }
-                        .semantics { contentDescription = connectLabel }
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val radius = size.minDimension / 2f
-                        val center = Offset(size.width / 2f, size.height / 2f)
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(theme.accent.copy(alpha = 0.22f), theme.backgroundMid.copy(alpha = 0.75f), theme.backgroundBottom.copy(alpha = 0.95f)),
-                                center = center,
-                                radius = radius
-                            ),
-                            radius = radius,
-                            center = center
-                        )
-                        drawCircle(color = theme.accent.copy(alpha = 0.30f), radius = radius - 1.5f, center = center, style = Stroke(width = 1.2.dp.toPx()))
-                        drawCircle(color = theme.secondaryText.copy(alpha = 0.28f), radius = radius + 9.dp.toPx(), center = center, style = Stroke(width = 1.dp.toPx()))
-                        if (connectionState != AuroraConnectionState.Disconnected) {
-                            drawArc(
-                                brush = Brush.sweepGradient(
-                                    colors = listOf(Color.Transparent, theme.accent.copy(alpha = 0.85f), theme.warm.copy(alpha = 0.8f), Color.Transparent),
-                                    center = center
-                                ),
-                                startAngle = haloDegrees - 90f,
-                                sweepAngle = if (connectionState == AuroraConnectionState.Connected) 360f else 110f,
-                                useCenter = false,
-                                topLeft = Offset(center.x - radius - 9.dp.toPx(), center.y - radius - 9.dp.toPx()),
-                                size = Size((radius + 9.dp.toPx()) * 2f, (radius + 9.dp.toPx()) * 2f),
-                                style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
-                            )
-                        }
-                    }
-                    val hAlpha = when (connectionState) {
-                        AuroraConnectionState.Connected -> 1f
-                        AuroraConnectionState.Connecting -> 0.78f
-                        AuroraConnectionState.Disconnected -> 0.38f
-                    }
-                    Image(
-                        painter = painterResource(R.drawable.h_glass),
-                        contentDescription = null,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .size(buttonDiameter * theme.hWidthFraction)
-                            .alpha(hAlpha)
+                        tint = theme.secondaryText,
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }
 
             Spacer(Modifier.height(10.dp))
-            Text(
+            StatusPill(
                 text = statusText,
                 color = statusColor,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.CenterHorizontally)
             )
-            Spacer(Modifier.height(4.dp))
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Text(
-                        text = formatElapsed(elapsedSeconds),
-                        color = Color.White.copy(alpha = 0.92f),
-                        fontSize = 20.sp,
-                        letterSpacing = 1.5.sp
-                    )
+            Spacer(Modifier.height(14.dp))
+
+            val connectLabel = stringResource(if (isRunning) R.string.hamin_disconnect else R.string.hamin_connect)
+            AuroraConnectButton(
+                state = connectionState,
+                diameter = buttonDiameter,
+                theme = theme,
+                animate = resumed && !reducedMotion,
+                reducedMotion = reducedMotion,
+                contentDescription = connectLabel,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+                onClick = {
+                    if (connectionState != AuroraConnectionState.Connecting && !togglePending) {
+                        connectFailed = false
+                        togglePending = !isRunning
+                        onAction(MainAction.ToggleService)
+                    }
+                }
+            )
+
+            Spacer(Modifier.height(12.dp))
+            // Below the button: the real session time when connected, otherwise one short line for the state.
+            AnimatedContent(
+                targetState = connectionState,
+                transitionSpec = {
+                    fadeIn(AuroraAnim.spec(reducedMotion, AuroraAnim.SHORT)) togetherWith fadeOut(AuroraAnim.spec(reducedMotion, AuroraAnim.SHORT))
+                },
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+                label = "home-substatus"
+            ) { state ->
+                Box(Modifier.fillMaxWidth().heightIn(min = 28.dp), contentAlignment = Alignment.Center) {
+                    when (state) {
+                        AuroraConnectionState.Connected -> CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = formatElapsed(elapsedSeconds),
+                                color = theme.textPrimary,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 1.5.sp
+                            )
+                        }
+                        AuroraConnectionState.Connecting -> SubStatusText(connectingText, theme.secondaryText)
+                        AuroraConnectionState.Error -> SubStatusText(stringResource(R.string.hamin_state_error_hint), theme.error)
+                        AuroraConnectionState.Disconnected -> SubStatusText(stringResource(R.string.hamin_tap_to_connect), theme.secondaryText)
+                    }
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(16.dp))
 
-            // Selected server card: the server the service starts (by GUID), across all subscriptions.
-            val cardShape = RoundedCornerShape(theme.cardRadius)
+            // Destination: only the server the service starts (by GUID), across all subscriptions.
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = theme.horizontalMargin)
-                    .clip(cardShape)
-                    .background(theme.cardBackground)
-                    .border(1.dp, theme.cardBorder, cardShape)
+                modifier = cardModifier
                     .clickable { showServerPicker = true }
                     .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
+                Text(
+                    text = stringResource(R.string.hamin_destination),
+                    color = theme.secondaryText,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (selectedEntry?.countryCode != null) {
-                        FlagBadge(selectedEntry.countryCode, width = 36.dp, height = 22.dp)
+                        FlagBadge(selectedEntry.countryCode, width = 36.dp, height = 24.dp)
                         Spacer(Modifier.width(12.dp))
                     }
                     Column(modifier = Modifier.weight(1f)) {
@@ -653,10 +472,10 @@ fun AuroraHomeScreen(
                                 catalog.entries.isEmpty() -> stringResource(R.string.hamin_no_servers_yet)
                                 else -> stringResource(R.string.hamin_choose_server)
                             },
-                            color = Color.White,
+                            color = theme.textPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 3,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                         if (selectedEntry != null && selectedEntry.subscriptionName.isNotBlank()) {
@@ -672,12 +491,12 @@ fun AuroraHomeScreen(
                     if (selectedEntry != null) {
                         val health = selectedEntry.health(catalog.testing)
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                            Text(text = pingText(selectedEntry, health), color = healthColor(health), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text(text = pingText(selectedEntry, health), color = healthColor(health), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
                 if (selectedEntry != null) {
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Row(
                             modifier = Modifier.weight(1f),
@@ -691,6 +510,7 @@ fun AuroraHomeScreen(
                             text = stringResource(if (isRunning) R.string.hamin_test_connection else R.string.hamin_test_real_one),
                             color = theme.accent,
                             fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable {
@@ -703,110 +523,316 @@ fun AuroraHomeScreen(
                 }
             }
 
-            // Exit details: real values from the tunnel test; nothing is shown before it answers.
-            if (isRunning) {
+            if (dashboardStyle == DashboardStyle.LiveRoute) {
                 Spacer(Modifier.height(12.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = theme.horizontalMargin)
-                        .clip(cardShape)
-                        .background(theme.cardBackground)
-                        .border(1.dp, theme.cardBorder, cardShape)
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                ) {
-                    val test = exitTest
-                    when {
-                        test == null -> Text(
-                            text = if (uiState.isTesting) stringResource(R.string.hamin_checking) else stringResource(R.string.hamin_exit_not_tested),
-                            color = theme.secondaryText,
-                            fontSize = 13.sp
-                        )
-                        test.delayMillis < 0 -> Text(
-                            text = stringResource(R.string.hamin_exit_test_failed, test.errorMessage.ifBlank { "—" }),
-                            color = HaminColors.Danger,
-                            fontSize = 13.sp
-                        )
-                        else -> {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (exitFlag != null || exitCode != null) {
-                                    FlagBadge(exitCode, width = 34.dp, height = 22.dp)
-                                    Spacer(Modifier.width(8.dp))
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(R.string.hamin_exit_country) + ": " +
-                                            (exitCode?.let { CountryResolver.displayName(it) } ?: unknown),
-                                        color = Color.White,
-                                        fontSize = 13.sp
-                                    )
-                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                        Text(
-                                            text = "IP: " + (exitIp ?: unknown),
-                                            color = theme.secondaryText,
-                                            fontSize = 12.sp
-                                        )
-                                    }
-                                }
-                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                    Text(
-                                        text = stringResource(R.string.hamin_ping_ms, test.delayMillis),
-                                        color = HaminColors.Success,
-                                        fontSize = 13.sp
-                                    )
-                                }
-                            }
-                        }
-                    }
+                LiveRouteCard(
+                    theme = theme,
+                    modifier = cardModifier,
+                    originCode = originCode.ifEmpty { null },
+                    originIp = originIp.ifEmpty { null },
+                    originChecking = originChecking,
+                    originFailed = originFailed,
+                    exitCode = exitCode,
+                    exitIp = exitIp,
+                    exitTest = exitTest,
+                    isTesting = uiState.isTesting,
+                    connectionState = connectionState,
+                    declaredCode = selectedEntry?.countryCode,
+                    animate = resumed && !reducedMotion,
+                    reducedMotion = reducedMotion,
+                    onCheckOrigin = if (!isRunning && !originChecking) ({ showOriginConsent = true }) else null,
+                )
+            } else if (isRunning) {
+                // Minimal style: exit details only, from the tunnel test; nothing is shown before it answers.
+                Spacer(Modifier.height(12.dp))
+                Column(modifier = cardModifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    ExitDetails(
+                        theme = theme,
+                        exitTest = exitTest,
+                        exitCode = exitCode,
+                        exitIp = exitIp,
+                        isTesting = uiState.isTesting,
+                        unknown = unknown,
+                    )
+                    ExitMismatch(theme, selectedEntry?.countryCode, exitCode)
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
-
-            // Traffic card: real measured speeds, history from real samples only
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = theme.horizontalMargin)
-                    .clip(cardShape)
-                    .background(theme.cardBackground)
-                    .border(1.dp, theme.cardBorder, cardShape)
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            // Traffic: real measured speeds, shown only while connected; history from real samples only.
+            AnimatedVisibility(
+                visible = connectionState == AuroraConnectionState.Connected,
+                enter = fadeIn(AuroraAnim.spec(reducedMotion)),
+                exit = fadeOut(AuroraAnim.spec(reducedMotion, AuroraAnim.SHORT)),
             ) {
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(text = "↑ " + stringResource(R.string.hamin_upload), color = theme.warm, fontSize = 13.sp)
-                        Spacer(Modifier.height(4.dp))
-                        Text(text = formatSpeed(uploadMbps), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                        Text(text = "↓ " + stringResource(R.string.hamin_download), color = theme.accent, fontSize = 13.sp)
-                        Spacer(Modifier.height(4.dp))
-                        Text(text = formatSpeed(downloadMbps), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    }
+                Column {
+                    Spacer(Modifier.height(12.dp))
+                    TrafficCard(
+                        theme = theme,
+                        modifier = cardModifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        uploadMbps = uploadMbps,
+                        downloadMbps = downloadMbps,
+                        uploadHistory = uploadHistory,
+                        downloadHistory = downloadHistory,
+                    )
                 }
-                if (downloadHistory.size >= 2 || uploadHistory.size >= 2) {
-                    Spacer(Modifier.height(10.dp))
-                    Canvas(modifier = Modifier.fillMaxWidth().height(38.dp)) {
-                        val maxValue = max(
-                            max(downloadHistory.maxOrNull() ?: 0f, uploadHistory.maxOrNull() ?: 0f),
-                            0.1f
-                        )
-                        fun buildPath(values: List<Float>): Path {
-                            val path = Path()
-                            if (values.isEmpty()) return path
-                            val stepX = size.width / max(values.size - 1, 1)
-                            values.forEachIndexed { index, value ->
-                                val x = index * stepX
-                                val y = size.height - (value / maxValue) * size.height
-                                if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                            }
-                            return path
-                        }
-                        drawPath(buildPath(downloadHistory), color = theme.accent.copy(alpha = 0.85f), style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round))
-                        drawPath(buildPath(uploadHistory), color = theme.warm.copy(alpha = 0.85f), style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round))
-                    }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun SubStatusText(text: String, color: Color) {
+    Text(
+        text = text,
+        color = color,
+        fontSize = 13.sp,
+        textAlign = TextAlign.Center,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(horizontal = 32.dp)
+    )
+}
+
+/**
+ * The connect button: a glass disc with the H mark and a state ring. Colors cross-fade between states; the only
+ * looping motion is the arc while connecting, which runs only while the screen is visible and animations are on.
+ */
+@Composable
+internal fun AuroraConnectButton(
+    state: AuroraConnectionState,
+    diameter: Dp,
+    theme: AuroraTheme,
+    animate: Boolean,
+    reducedMotion: Boolean,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val ringTarget = when (state) {
+        AuroraConnectionState.Connected -> theme.connected
+        AuroraConnectionState.Connecting -> theme.accent
+        AuroraConnectionState.Error -> theme.error
+        AuroraConnectionState.Disconnected -> theme.idle
+    }
+    val ring by animateColorAsState(ringTarget, AuroraAnim.spec(reducedMotion, AuroraAnim.LONG), label = "connect-ring")
+    val glow by animateFloatAsState(
+        when (state) {
+            AuroraConnectionState.Connected -> 1f
+            AuroraConnectionState.Connecting -> 0.55f
+            AuroraConnectionState.Error -> 0.45f
+            AuroraConnectionState.Disconnected -> 0.15f
+        },
+        AuroraAnim.spec(reducedMotion, AuroraAnim.LONG),
+        label = "connect-glow"
+    )
+    val markAlpha by animateFloatAsState(
+        when (state) {
+            AuroraConnectionState.Connected -> 1f
+            AuroraConnectionState.Connecting -> 0.8f
+            else -> 0.5f
+        },
+        AuroraAnim.spec(reducedMotion),
+        label = "connect-mark"
+    )
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed && !reducedMotion) 0.95f else 1f, AuroraAnim.spec(reducedMotion, 120), label = "connect-press")
+    val outer = diameter + 36.dp
+    val discTop = theme.cardBackground
+    Box(modifier = modifier.size(outer), contentAlignment = Alignment.Center) {
+        // Static glow and ring: drawn again only when the state colors change.
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val radius = diameter.toPx() / 2f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(ring.copy(alpha = 0.30f * glow), ring.copy(alpha = 0.08f * glow), Color.Transparent),
+                    center = center,
+                    radius = size.minDimension / 2f
+                ),
+                radius = size.minDimension / 2f,
+                center = center
+            )
+            drawCircle(
+                color = ring.copy(alpha = 0.25f + 0.6f * glow),
+                radius = radius + 8.dp.toPx(),
+                center = center,
+                style = Stroke(width = 2.dp.toPx())
+            )
+        }
+        if (state == AuroraConnectionState.Connecting && animate) {
+            ConnectingArc(color = theme.accent, tail = theme.warm, size = diameter + 16.dp, periodMs = theme.motion.haloRotateMs)
+        }
+        Box(
+            modifier = Modifier
+                .size(diameter)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
                 }
+                .clip(CircleShape)
+                .background(
+                    Brush.radialGradient(
+                        listOf(ring.copy(alpha = 0.22f), discTop, theme.backgroundMid.copy(alpha = 0.9f))
+                    )
+                )
+                .border(1.dp, theme.cardBorder, CircleShape)
+                .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+                .semantics { this.contentDescription = contentDescription },
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(R.drawable.h_glass),
+                contentDescription = null,
+                modifier = Modifier
+                    .size(diameter * theme.hWidthFraction)
+                    .alpha(markAlpha)
+            )
+        }
+    }
+}
+
+/** The spinning arc while connecting. Rotation happens on the layer, so the arc is not redrawn each frame. */
+@Composable
+private fun ConnectingArc(color: Color, tail: Color, size: Dp, periodMs: Int) {
+    val transition = rememberInfiniteTransition(label = "connecting")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(periodMs, easing = LinearEasing)),
+        label = "connecting-angle"
+    )
+    Canvas(
+        modifier = Modifier
+            .size(size)
+            .graphicsLayer { rotationZ = angle }
+    ) {
+        val stroke = 3.dp.toPx()
+        drawArc(
+            brush = Brush.sweepGradient(listOf(Color.Transparent, tail.copy(alpha = 0.7f), color, Color.Transparent)),
+            startAngle = 0f,
+            sweepAngle = 120f,
+            useCenter = false,
+            topLeft = Offset(stroke / 2f, stroke / 2f),
+            size = Size(this.size.width - stroke, this.size.height - stroke),
+            style = Stroke(width = stroke, cap = StrokeCap.Round)
+        )
+    }
+}
+
+@Composable
+internal fun ExitDetails(
+    theme: AuroraTheme,
+    exitTest: com.v2ray.ang.dto.ConnectionTestResult?,
+    exitCode: String?,
+    exitIp: String?,
+    isTesting: Boolean,
+    unknown: String,
+) {
+    when {
+        exitTest == null -> Text(
+            text = if (isTesting) stringResource(R.string.hamin_checking) else stringResource(R.string.hamin_exit_not_tested),
+            color = theme.secondaryText,
+            fontSize = 13.sp
+        )
+        exitTest.delayMillis < 0 -> Text(
+            text = stringResource(R.string.hamin_exit_test_failed, exitTest.errorMessage.ifBlank { "—" }),
+            color = theme.error,
+            fontSize = 13.sp
+        )
+        else -> Row(verticalAlignment = Alignment.CenterVertically) {
+            if (exitCode != null) {
+                FlagBadge(exitCode, width = 34.dp, height = 22.dp)
+                Spacer(Modifier.width(10.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.hamin_exit_country) + ": " +
+                        (exitCode?.let { CountryResolver.displayName(it) } ?: unknown),
+                    color = theme.textPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Text(text = "IP: " + (exitIp ?: unknown), color = theme.secondaryText, fontSize = 12.sp)
+                }
+            }
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Text(
+                    text = stringResource(R.string.hamin_ping_ms, exitTest.delayMillis),
+                    color = theme.connected,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+/** Warning when the measured exit country differs from the country the profile declares in its name. */
+@Composable
+internal fun ExitMismatch(theme: AuroraTheme, declared: String?, exitCode: String?) {
+    if (declared != null && exitCode != null && declared != exitCode) {
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = stringResource(
+                R.string.hamin_exit_mismatch,
+                CountryResolver.displayName(declared),
+                CountryResolver.displayName(exitCode)
+            ),
+            color = HaminColors.Warning,
+            fontSize = 12.sp
+        )
+    }
+}
+
+@Composable
+private fun TrafficCard(
+    theme: AuroraTheme,
+    modifier: Modifier,
+    uploadMbps: Float?,
+    downloadMbps: Float?,
+    uploadHistory: List<Float>,
+    downloadHistory: List<Float>,
+) {
+    Column(modifier = modifier) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = "↑ " + stringResource(R.string.hamin_upload), color = theme.warm, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(4.dp))
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Text(text = formatSpeed(uploadMbps), color = theme.textPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                Text(text = "↓ " + stringResource(R.string.hamin_download), color = theme.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(4.dp))
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Text(text = formatSpeed(downloadMbps), color = theme.textPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        if (downloadHistory.size >= 2 || uploadHistory.size >= 2) {
+            Spacer(Modifier.height(10.dp))
+            Canvas(modifier = Modifier.fillMaxWidth().height(38.dp)) {
+                val maxValue = max(
+                    max(downloadHistory.maxOrNull() ?: 0f, uploadHistory.maxOrNull() ?: 0f),
+                    0.1f
+                )
+                fun buildPath(values: List<Float>): Path {
+                    val path = Path()
+                    if (values.isEmpty()) return path
+                    val stepX = size.width / max(values.size - 1, 1)
+                    values.forEachIndexed { index, value ->
+                        val x = index * stepX
+                        val y = size.height - (value / maxValue) * size.height
+                        if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+                    return path
+                }
+                drawPath(buildPath(downloadHistory), color = theme.accent.copy(alpha = 0.85f), style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round))
+                drawPath(buildPath(uploadHistory), color = theme.warm.copy(alpha = 0.85f), style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round))
             }
         }
     }
@@ -997,130 +1023,6 @@ private fun CountrySheet(
                             MiniTag(stringResource(R.string.hamin_marker_connected), HaminColors.Success, modifier = Modifier.padding(start = 6.dp))
                         }
                     }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AuroraMap(
-    theme: AuroraTheme,
-    origin: AuroraCountry?,
-    dest: AuroraCountry?,
-    destFlag: ImageBitmap?,
-    animTimeMs: Long,
-    reducedMotion: Boolean,
-    routeAlpha: Float,
-    flagAlpha: Float,
-    modifier: Modifier = Modifier
-) {
-    val mapBitmap = rememberMapBitmap(theme)
-    Canvas(modifier = modifier) {
-        val scale = size.width / AuroraMapData.REF_WIDTH
-        drawImage(
-            image = mapBitmap,
-            dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
-        )
-        fun point(country: AuroraCountry): Offset = refPoint(country) * scale
-
-        var lightT = 0f
-        if (origin != null && dest != null && origin.code != dest.code) {
-            val p0 = point(origin)
-            val p1 = point(dest)
-            val midX = (p0.x + p1.x) / 2f
-            val midY = (min(p0.y, p1.y) - abs(p1.x - p0.x) * 0.36f).coerceAtLeast(8f * scale)
-            val alpha = routeAlpha
-            val path = Path().apply {
-                moveTo(p0.x, p0.y)
-                quadraticTo(midX, midY, p1.x, p1.y)
-            }
-            drawPath(path, color = theme.accent.copy(alpha = 0.22f * alpha), style = Stroke(width = 7f * scale, cap = StrokeCap.Round))
-            drawPath(path, color = theme.accent.copy(alpha = 0.85f * alpha), style = Stroke(width = 1.8f * scale, cap = StrokeCap.Round))
-            drawCircle(color = theme.accent.copy(alpha = 0.9f * alpha), radius = 4.5f * scale, center = p0)
-            drawCircle(color = theme.warm.copy(alpha = 0.9f * alpha), radius = 4.0f * scale, center = p1)
-
-            lightT = if (reducedMotion) 0.5f else (animTimeMs % theme.motion.lightTravelMs) / theme.motion.lightTravelMs.toFloat()
-            val inv = 1f - lightT
-            val lx = inv * inv * p0.x + 2f * inv * lightT * midX + lightT * lightT * p1.x
-            val ly = inv * inv * p0.y + 2f * inv * lightT * midY + lightT * lightT * p1.y
-            drawCircle(color = theme.accentSoft.copy(alpha = 0.25f * alpha), radius = 9f * scale, center = Offset(lx, ly))
-            drawCircle(color = Color.White.copy(alpha = alpha), radius = 3.2f * scale, center = Offset(lx, ly))
-        } else if (origin != null) {
-            drawCircle(color = theme.accent.copy(alpha = 0.9f), radius = 4.5f * scale, center = point(origin))
-        }
-        if (dest != null && (origin == null || origin.code == dest.code)) {
-            drawCircle(color = theme.warm, radius = 4.5f * scale, center = point(dest))
-        }
-        if (dest != null && destFlag != null) {
-            val p = point(dest)
-            val flagW = 55.2f * scale
-            val flagH = 32.2f * scale
-            val poleH = flagH + 8f * scale
-            val openLeft = p.x > size.width - flagW - 16f * scale
-            val poleX = p.x
-            val baseY = p.y
-            val topY = (baseY - poleH).coerceAtLeast(5f * scale)
-            val xStart = if (openLeft) poleX - flagW else poleX
-            val nearDest = if (origin != null) ((lightT - 0.86f) / 0.14f).coerceIn(0f, 1f) else 0f
-            val amplitude = (theme.motion.flagAmplitude + (theme.motion.flagAmplitudePeak - theme.motion.flagAmplitude) * nearDest) * scale
-            val fade = flagAlpha
-
-            val haloRadius = flagW * 0.85f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(theme.warm.copy(alpha = 0.22f * fade), Color.Transparent),
-                    center = Offset(poleX, topY + flagH / 2f),
-                    radius = haloRadius
-                ),
-                radius = haloRadius,
-                center = Offset(poleX, topY + flagH / 2f)
-            )
-            drawLine(
-                color = theme.secondaryText.copy(alpha = 0.8f * fade),
-                start = Offset(poleX, baseY),
-                end = Offset(poleX, topY),
-                strokeWidth = 1.6f * scale
-            )
-            drawCircle(color = theme.warm.copy(alpha = fade), radius = 2.2f * scale, center = Offset(poleX, topY))
-
-            val cols = 20
-            val phase = if (reducedMotion) 0f else (animTimeMs % theme.motion.flagPeriodMs) / theme.motion.flagPeriodMs.toFloat() * (2f * PI.toFloat())
-            val colW = flagW / cols
-            val srcW = max(1, destFlag.width / cols)
-            for (i in 0 until cols) {
-                val u = i / (cols - 1f)
-                val wave = sin(phase - u * 3.4f)
-                val dy = amplitude * u * wave
-                drawImage(
-                    image = destFlag,
-                    srcOffset = IntOffset(i * srcW, 0),
-                    srcSize = IntSize(srcW, destFlag.height),
-                    dstOffset = IntOffset((xStart + i * colW).roundToInt(), (topY + dy).roundToInt()),
-                    dstSize = IntSize((colW + 1.5f).roundToInt(), flagH.roundToInt()),
-                    alpha = fade
-                )
-                val shade = (0.16f + 0.22f * sin(phase - u * 3.4f + 1.2f)).coerceIn(0f, 0.4f) * fade
-                drawRect(
-                    color = Color.Black.copy(alpha = shade),
-                    topLeft = Offset(xStart + i * colW, topY + dy),
-                    size = Size(colW + 1f, flagH)
-                )
-                val light = (0.10f * sin(phase - u * 3.4f + 3.6f)).coerceAtLeast(0f) * fade
-                if (light > 0f) {
-                    drawRect(
-                        color = Color.White.copy(alpha = light),
-                        topLeft = Offset(xStart + i * colW, topY + dy),
-                        size = Size(colW + 1f, flagH)
-                    )
-                }
-            }
-            if (nearDest > 0.05f) {
-                drawCircle(
-                    color = theme.warm.copy(alpha = 0.75f * nearDest),
-                    radius = (12f + 6f * nearDest) * scale,
-                    center = p,
-                    style = Stroke(width = 1.6f * scale)
                 )
             }
         }
