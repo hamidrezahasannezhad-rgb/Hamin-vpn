@@ -30,17 +30,19 @@ All files are pure Kotlin in `V2rayNG/app/src/main/java/com/v2ray/ang/hamin/v3/`
 | Smart Failover | `failover/FailoverPolicy.kt` | Switch only after confirmed failures, cooldown between switches, cap per window, stop and report when exhausted | Logic: verified by unit tests. Engine wiring: not done |
 | Network Memory | `memory/NetworkMemory.kt` | Local ranking by network, day part, profile version, outage and freshness; revalidation after network change or old data | Logic: verified by unit tests. Local storage wiring: not done |
 | Network Lab | `lab/LabEngine.kt` | Single-variable trial: keep only clear verified improvement (≥5%), roll back failed or uncertain change, redacted CSV export | Logic: verified by unit tests. UI and real measurements: not done |
+| Automatic button flow | `auto/AutoOptimizer.kt` | Baseline gate, apply one validated variable, routing guard check, real-traffic measurement, keep or roll back, stop with evaluating when not ready; at most 3 kept changes | Logic: verified by unit tests. UI and engine actions: not done |
 | Online analysis privacy | `ai/OnlineAnalysisPolicy.kt` | Whitelisted category-only payload, explicit consent required, strict validation of model suggestion (never executed directly), local fallback on API failure | Logic: verified by unit tests. Service connection: not done (no official API access or key) |
 | Secure Backup | `backup/EncryptedBackup.kt` | AES-256-GCM container with PBKDF2-HMAC-SHA256 (120k iterations), fresh salt/IV, wrong password and tamper rejected | Logic: verified by unit tests. Backup UI wiring: not done |
 | IP Lock | `iplock/IpLock.kt` | Baseline and change warning for exit IP and country; warns, does not claim a fixed IP | Logic: verified by unit tests. UI wiring: not done |
-| Routing guard | `routing/SecureRoutingGuard.kt` | Automation may change only profile, DNS, Mux, IP version; never disable Kill Switch or touch per-app routing | Logic: verified by unit tests. Optimizer wiring: not done |
+| Routing guard | `routing/SecureRoutingGuard.kt` | Automation may change only profile, DNS, Mux, IP version; never disable Kill Switch or touch per-app routing | Logic: verified by unit tests. Optimizer wiring: done in AutoOptimizer; app policy source: not done |
 
 ## Test evidence (run locally, 2026-12-29)
 
 - Toolchain in sandbox: JDK 21.0.13.1, kotlinc 2.2.20, JUnit Platform Console 1.10.2.
-- `V3CoreTest`, `V3LabAiTest`, `V3SecurityTest`: compiled with 0 errors; **18 tests, 18 passed, 0 failed**.
+- `V3CoreTest`, `V3LabAiTest`, `V3SecurityTest`, `V3AutoOptimizerTest`: compiled with 0 errors; **21 tests, 21 passed,
+  0 failed**.
 - First run found 3 failures (one test expectation on hour boundary, one too strict 10% keep threshold, one consequence
-  of that threshold in the CSV test). The threshold is now 5% and the test was corrected; the second run passed 18/18.
+  of that threshold in the CSV test). The threshold is now 5% and the test was corrected; later runs passed 21/21.
 - Separate local check: the `hamin/aether-lab` NetLab source (pure Kotlin) compiled and its 6 test classes passed
   **85/85** with the same toolchain. It is not committed to this branch yet.
 
