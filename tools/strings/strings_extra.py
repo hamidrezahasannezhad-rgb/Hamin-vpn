@@ -9,6 +9,10 @@ extra = {
 "hamin_licenses_title": ("Open-source licenses", "مجوزهای متن‌باز"),
 "hamin_licenses_libraries": ("Android library licenses", "مجوز کتابخانه‌های اندروید"),
 "hamin_whats_new_body": (
+"2.5.1\n\n"
+"• Connect best: tests the configs you see with real delay and connects to the best one by delay, recent success, failures, jitter and network memory; checks the connection and tries the next one if needed.\n"
+"• Country by IP: configs with an IP address show their country from the offline GeoIP data already in the app (no extra requests).\n"
+"• Encrypted backups: protect a backup with a password (AES-256-GCM). A forgotten password cannot be recovered.\n\n"
 "Aurora Phase 1\n\n"
 "• Five tabs: Home, Servers, Subscriptions, Tools, Settings.\n"
 "• Servers: every config with name, country (when its name declares one), subscription, protocol, transport, security, ping, last test time and health; select, connect, edit, copy, share, QR, delete, favorites, multi-select, search, sort, filters, duplicate finder.\n"
@@ -19,6 +23,10 @@ extra = {
 "• Import sheet with a preview of valid, invalid and duplicate configs.\n"
 "• Backup & Restore reachable from Settings, Tools and the import sheet.\n"
 "• New About and Privacy pages.",
+"۲.۵.۱\n\n"
+"• اتصال به بهترین: کانفیگ‌های نمایش‌داده‌شده را با تأخیر واقعی تست می‌کند و بر اساس تأخیر، موفقیت اخیر، خطاها، نوسان و حافظهٔ شبکه به بهترین وصل می‌شود؛ اتصال را بررسی و در صورت نیاز مورد بعدی را امتحان می‌کند.\n"
+"• کشور از روی IP: کانفیگ‌های دارای آدرس IP کشورشان را از دادهٔ GeoIP آفلاینِ موجود در برنامه نشان می‌دهند (بدون درخواست اضافه).\n"
+"• پشتیبان رمزنگاری‌شده: از پشتیبان با رمز محافظت کنید (AES-256-GCM). رمز فراموش‌شده قابل بازیابی نیست.\n\n"
 "مرحله اول Aurora\n\n"
 "• پنج زبانه: خانه، سرورها، اشتراک‌ها، ابزارها، تنظیمات.\n"
 "• سرورها: همه کانفیگ‌ها با نام، کشور (اگر در نام آمده باشد)، اشتراک، پروتکل، ترنسپورت، امنیت، پینگ، زمان آخرین تست و وضعیت؛ انتخاب، اتصال، ویرایش، کپی، اشتراک‌گذاری، QR، حذف، علاقه‌مندی، انتخاب چندتایی، جستجو، مرتب‌سازی، فیلتر و یافتن تکراری‌ها.\n"
