@@ -92,11 +92,14 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.core.CoreServiceManager
 import com.v2ray.ang.handler.SpeedtestManager
+import com.v2ray.ang.hamin.geo.HaminGeoIp
+import com.v2ray.ang.hamin.geo.OriginCountry
 import com.v2ray.ang.ui.mobile.hamin.Aurora
 import com.v2ray.ang.ui.mobile.hamin.AuroraAlertDialog
 import com.v2ray.ang.ui.mobile.hamin.AuroraAnim
 import com.v2ray.ang.ui.mobile.hamin.AuroraBottomSheet
 import com.v2ray.ang.ui.mobile.hamin.CountryResolver
+import com.v2ray.ang.ui.mobile.hamin.mobileNetworkCountry
 import com.v2ray.ang.ui.mobile.hamin.DashboardStyle
 import com.v2ray.ang.ui.mobile.hamin.DashboardStyleManager
 import com.v2ray.ang.ui.mobile.hamin.FlagBadge
@@ -201,12 +204,20 @@ fun AuroraHomeScreen(
         }
     }
 
-    // Origin: only from an explicit, consented direct check while no VPN of ours runs.
-    var originCode by rememberSaveable { mutableStateOf("") }
+    // Origin (see OriginCountry): the mobile network's country, read on the device, else the explicit, consented
+    // direct IP check (refused while any VPN is on), whose country comes from the offline geoip.dat lookup.
+    var ipOriginCode by rememberSaveable { mutableStateOf("") }
+    var ipOriginSource by rememberSaveable { mutableStateOf("") }
     var originIp by rememberSaveable { mutableStateOf("") }
     var originChecking by remember { mutableStateOf(false) }
     var originFailed by remember { mutableStateOf(false) }
+    var originNote by remember { mutableStateOf(0) }
     var showOriginConsent by remember { mutableStateOf(false) }
+    val networkOrigin = remember(resumed) { mobileNetworkCountry(context) }
+    val ipOrigin = ipOriginCode.takeIf { it.isNotEmpty() }?.let {
+        OriginCountry.Result(it, OriginCountry.Source.entries.firstOrNull { s -> s.name == ipOriginSource }, originIp, OriginCountry.Outcome.OK)
+    }
+    val (originCode, originSource) = OriginCountry.effective(networkOrigin, ipOrigin)
 
     var showServerPicker by remember { mutableStateOf(false) }
 
@@ -296,25 +307,40 @@ fun AuroraHomeScreen(
         val otherVpn = remember { isAnyVpnActive(context) }
         AuroraAlertDialog(
             title = stringResource(R.string.hamin_origin_check_title),
-            message = stringResource(R.string.hamin_origin_check_message) +
-                if (otherVpn) "\n\n" + stringResource(R.string.hamin_origin_other_vpn) else "",
+            message = if (otherVpn) stringResource(R.string.hamin_origin_other_vpn)
+            else stringResource(R.string.hamin_origin_check_message),
             confirmText = stringResource(R.string.hamin_origin_check_confirm),
             dismissText = stringResource(R.string.action_cancel),
             onDismissRequest = { showOriginConsent = false },
             onConfirm = {
                 showOriginConsent = false
-                if (!mainViewModel.uiState.value.isRunning) {
+                originFailed = false
+                originNote = 0
+                // Checked again at the moment of sending: no request while any VPN (ours or another) is on.
+                val vpnNow = mainViewModel.uiState.value.isRunning || isAnyVpnActive(context)
+                if (vpnNow) {
+                    originNote = R.string.hamin_origin_other_vpn
+                } else {
                     originChecking = true
-                    originFailed = false
                     scope.launch {
                         val info = withContext(Dispatchers.IO) { runCatching { SpeedtestManager.getDirectIPInfo() }.getOrNull() }
+                        val result = withContext(Dispatchers.IO) {
+                            OriginCountry.fromIpCheck(
+                                vpnActive = mainViewModel.uiState.value.isRunning || isAnyVpnActive(context),
+                                serviceIp = info?.ipAddress,
+                                serviceCountry = normalizeCountry(info?.country),
+                                offlineLookup = { HaminGeoIp.countryOf(it) },
+                            )
+                        }
                         originChecking = false
-                        val code = normalizeCountry(info?.country)
-                        if (info == null || (code == null && info.ipAddress == null)) {
-                            originFailed = true
-                        } else {
-                            originCode = code.orEmpty()
-                            originIp = info.ipAddress.orEmpty()
+                        originIp = result.ip.orEmpty()
+                        ipOriginCode = result.code.orEmpty()
+                        ipOriginSource = result.source?.name.orEmpty()
+                        when (result.outcome) {
+                            OriginCountry.Outcome.OK -> Unit
+                            OriginCountry.Outcome.FAILED -> originFailed = true
+                            OriginCountry.Outcome.CONFLICT -> originNote = R.string.hamin_origin_conflict
+                            OriginCountry.Outcome.REFUSED_VPN_ACTIVE -> originNote = R.string.hamin_origin_other_vpn
                         }
                     }
                 }
@@ -561,10 +587,15 @@ fun AuroraHomeScreen(
                 LiveRouteCard(
                     theme = theme,
                     modifier = cardModifier,
-                    originCode = originCode.ifEmpty { null },
+                    originCode = originCode,
                     originIp = originIp.ifEmpty { null },
                     originChecking = originChecking,
                     originFailed = originFailed,
+                    originNote = when {
+                        originNote != 0 -> stringResource(originNote)
+                        originSource == OriginCountry.Source.MOBILE_NETWORK -> stringResource(R.string.hamin_origin_from_network)
+                        else -> null
+                    },
                     exitCode = exitCode,
                     exitIp = exitIp,
                     exitTest = exitTest,

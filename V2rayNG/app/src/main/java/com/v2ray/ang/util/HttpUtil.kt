@@ -114,7 +114,10 @@ object HttpUtil {
      */
     fun getUrlContent(request: UrlContentRequest): String? {
         val url = request.url?.toHttpUrlOrNull() ?: return null
-        val client = buildOkHttpClient(request.timeout, request.httpPort, request.proxyUsername, request.proxyPassword, followRedirects = true)
+        val client = buildOkHttpClient(
+            request.timeout, request.httpPort, request.proxyUsername, request.proxyPassword, followRedirects = true,
+            noProxy = request.noProxy
+        )
         val requestBuilder = Request.Builder()
             .url(url)
             .get()
@@ -242,7 +245,8 @@ object HttpUtil {
         httpPort: Int,
         proxyUsername: String?,
         proxyPassword: String?,
-        followRedirects: Boolean
+        followRedirects: Boolean,
+        noProxy: Boolean = false
     ): OkHttpClient {
         val builder = OkHttpClient.Builder()
             .connectTimeout(timeout.toLong(), TimeUnit.MILLISECONDS)
@@ -250,6 +254,9 @@ object HttpUtil {
             .followRedirects(followRedirects)
             .followSslRedirects(followRedirects)
 
+        if (httpPort == 0 && noProxy) {
+            builder.proxy(Proxy.NO_PROXY)
+        }
         if (httpPort != 0) {
             builder.proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress(LOOPBACK, httpPort)))
             if (!proxyUsername.isNullOrBlank() && !proxyPassword.isNullOrBlank()) {

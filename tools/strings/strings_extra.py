@@ -96,7 +96,7 @@ extra = {
 "hamin_tap_to_connect": ("Tap to connect", "برای اتصال لمس کنید"),
 "hamin_destination": ("Destination", "مقصد"),
 "hamin_live_route_title": ("HAMIN Live Route", "مسیر زنده HAMIN"),
-"hamin_live_route_hint": ("Check your IP to show where the route starts.", "برای نمایش نقطهٔ شروع مسیر، IP خود را بررسی کنید."),
+"hamin_live_route_hint": ("No mobile network country. Check your IP to show where the route starts.", "کشور شبکهٔ موبایل در دسترس نیست. برای نمایش نقطهٔ شروع مسیر، IP خود را بررسی کنید."),
 # HAMIN AI, Network Lab, Statistics (v3 integration)
 "hamin_v3_back": ("Back", "بازگشت"),
 "hamin_v3_no_data": ("No data yet", "هنوز داده‌ای نیست"),
@@ -222,4 +222,7 @@ extra = {
 "hamin_backup_unlock": ("Unlock", "باز کردن"),
 "hamin_backup_wrong_password": ("Wrong password, or the file is damaged. Nothing was restored.", "رمز اشتباه است یا فایل آسیب دیده است. چیزی بازیابی نشد."),
 "hamin_backup_encrypted_needs_phone": ("This backup is encrypted. Restore it from the phone screen (Backup & restore), where you can enter its password.", "این پشتیبان رمزنگاری شده است. آن را از صفحهٔ گوشی (پشتیبان‌گیری و بازیابی) بازیابی کنید تا بتوانید رمز را وارد کنید."),
+# 2.5.1: map origin (docs/hamin/MAP_ORIGIN_ROOT_CAUSE.md)
+"hamin_origin_conflict": ("The IP service and the offline data disagree about your country, so it is shown as unknown.", "سرویس IP و داده‌های آفلاین دربارهٔ کشور شما هم‌نظر نیستند، پس «نامشخص» نمایش داده می‌شود."),
+"hamin_origin_from_network": ("Origin: from the mobile network this phone is on (read on the device).", "مبدأ: از شبکهٔ موبایلی که این گوشی به آن وصل است (روی خود دستگاه خوانده شده)."),
 }

@@ -76,12 +76,14 @@ object SpeedtestManager {
     /**
      * HAMIN: the public IP and its country as seen WITHOUT the tunnel (a direct request to the IP-info service). Only
      * for an explicit user request while no VPN is active, so it never bypasses a running tunnel; the result is an
-     * approximate IP-geolocation, not a physical location.
+     * approximate IP-geolocation, not a physical location. Sent with no proxy at all (not the system or Wi-Fi HTTP
+     * proxy), so the address it reports is the device's own line; see OriginCountry for how its country is used.
      */
     fun getDirectIPInfo(): RemoteEndpointInfo? {
         val url = MmkvManager.decodeSettingsString(AppConfig.PREF_IP_API_URL)
             .takeIf { !it.isNullOrBlank() } ?: AppConfig.IP_API_URL
-        val content = HttpUtil.getUrlContent(UrlContentRequest(url = url, timeout = 5000, httpPort = 0)) ?: return null
+        val content = HttpUtil.getUrlContent(UrlContentRequest(url = url, timeout = 5000, httpPort = 0, noProxy = true))
+            ?: return null
         return parseIpInfo(content)
     }
 

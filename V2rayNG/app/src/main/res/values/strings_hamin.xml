@@ -171,7 +171,7 @@
     <string name="hamin_lab_variable">What to test</string>
     <string name="hamin_licenses_libraries">Android library licenses</string>
     <string name="hamin_licenses_title">Open-source licenses</string>
-    <string name="hamin_live_route_hint">Check your IP to show where the route starts.</string>
+    <string name="hamin_live_route_hint">No mobile network country. Check your IP to show where the route starts.</string>
     <string name="hamin_live_route_title">HAMIN Live Route</string>
     <string name="hamin_map_disclaimer">Approximate IP location, shown for illustration only — not a physical location or the real network path.</string>
     <string name="hamin_map_exit">Exit</string>
@@ -185,9 +185,11 @@
     <string name="hamin_origin_check_button">Check my IP</string>
     <string name="hamin_origin_check_confirm">Check</string>
     <string name="hamin_origin_check_failed">The IP check failed (no answer from the service).</string>
-    <string name="hamin_origin_check_message">HAMIN will send one request directly (not through HAMIN) to the IP-info service set in Settings to read your public IP and its approximate country. Nothing is stored except on this screen.</string>
+    <string name="hamin_origin_check_message">HAMIN will send one request directly (not through HAMIN or any proxy) to the IP-info service set in Settings to read your public IP. Its country is then looked up offline on this device. Nothing is stored except on this screen.</string>
     <string name="hamin_origin_check_title">Check your public IP?</string>
-    <string name="hamin_origin_other_vpn">Another VPN seems to be active: the answer will show that VPN\'s exit, not your own connection.</string>
+    <string name="hamin_origin_conflict">The IP service and the offline data disagree about your country, so it is shown as unknown.</string>
+    <string name="hamin_origin_from_network">Origin: from the mobile network this phone is on (read on the device).</string>
+    <string name="hamin_origin_other_vpn">A VPN is active, so the IP check is not sent: its answer would show that VPN\'s exit, not where you are. Turn the VPN off and try again.</string>
     <string name="hamin_ping_ms">%1$d ms</string>
     <string name="hamin_privacy_body">HAMIN VPN — privacy policy (Aurora edition)\n\nWhat stays on your phone\nYour configs, subscriptions, settings, favorites and test results are stored only in the app\'s private storage on this device. HAMIN has no account system, no analytics, no ads and no tracking SDK.\n\nRequests the app makes\n• Your VPN traffic goes to the servers in the configs you add; their operators can see it as with any VPN.\n• Subscription updates download from the subscription URLs you add.\n• Delay tests request the test URL set in Settings (default: a Google 204 page) through each config.\n• After you connect, one request through the tunnel to the IP-info service set in Settings (default: api.ip.sb) reads the exit IP and country. \"Check my IP\" makes one direct request to the same service, only when you tap it and confirm, while HAMIN is not connected.\n• Geo-file updates, WebDAV backup and the Psiphon/Tor/WARP engines contact their own servers only when you use them.\n\nLocation\nHAMIN does not request your GPS location. Countries shown are approximate IP-based locations or names declared in configs, never your physical position.\n\nBackups\nA backup file contains your configs, subscription URLs and settings without encryption. Keep it private; anyone with the file can use your configs.\n\nPermissions\nCamera: only to scan QR codes. Notifications: connection status. App list: to choose apps for per-app proxy. Network and foreground-service permissions: to run the VPN.</string>
     <string name="hamin_privacy_title">Privacy policy</string>

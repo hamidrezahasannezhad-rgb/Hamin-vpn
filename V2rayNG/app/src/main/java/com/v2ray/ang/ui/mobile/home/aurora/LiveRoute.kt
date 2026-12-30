@@ -68,8 +68,8 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /**
- * HAMIN Live Route: only this connection. Origin = the user's own country from the explicit, consented direct IP
- * check; exit = the country measured through the tunnel after connecting. Nothing else is drawn (no other
+ * HAMIN Live Route: only this connection. Origin = the user's own country: the mobile network's, else the explicit,
+ * consented direct IP check (see OriginCountry); exit = the country measured through the tunnel after connecting. Nothing else is drawn (no other
  * countries, no blinking markers), and a country without a known value shows "Unknown". The map is a visual aid.
  */
 @Composable
@@ -80,6 +80,7 @@ internal fun LiveRouteCard(
     originIp: String?,
     originChecking: Boolean,
     originFailed: Boolean,
+    originNote: String?,
     exitCode: String?,
     exitIp: String?,
     exitTest: ConnectionTestResult?,
@@ -168,6 +169,10 @@ internal fun LiveRouteCard(
         if (originFailed) {
             Spacer(Modifier.height(6.dp))
             Text(stringResource(R.string.hamin_origin_check_failed), color = theme.error, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
+        }
+        if (originNote != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(originNote, color = theme.secondaryText, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
         }
         if (onCheckOrigin != null) {
             Spacer(Modifier.height(10.dp))
