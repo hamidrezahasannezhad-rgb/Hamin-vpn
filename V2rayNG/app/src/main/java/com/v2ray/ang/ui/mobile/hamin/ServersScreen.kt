@@ -483,7 +483,7 @@ fun ServersScreen(
 /** HAMIN: [n] in the digits of the UI language (Persian digits in Persian), as the formatted strings show them. */
 @Composable
 internal fun localizedCount(n: Int): String {
-    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales.get(0)
     return remember(n, locale) { java.text.NumberFormat.getIntegerInstance(locale).format(n.toLong()) }
 }
 
