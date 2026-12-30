@@ -605,7 +605,8 @@ object AngConfigManager {
                     return SubscriptionUpdateResult(failureCount = 1)
                 }
             }
-            LogUtil.i(AppConfig.TAG, url)
+            // Subscription URLs often carry a secret token in the path; log only the profile name.
+            LogUtil.i(AppConfig.TAG, "Subscription update: ${it.subscription.remarks}")
             val userAgent = it.subscription.userAgent
             val requestHeaders = it.subscription.requestHeaders
             val proxyUsername = SettingsManager.getSocksUsername()
