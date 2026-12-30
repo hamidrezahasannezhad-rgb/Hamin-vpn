@@ -79,6 +79,11 @@ setsid nohup /workspace/work/tools/gradle.sh t1 :app:testPlaystoreDebugUnitTest 
 `./gradlew --dependency-verification strict <tasks>` in `V2rayNG/`. Sandbox commands stop after 120 s, so run Gradle
 detached and poll the log.
 
+aarch64 sandbox (2026-12-30 pass): use an aarch64 JDK; the SDK's aapt2 is x86-64, so run it through qemu-user
+(`qemu-x86_64 -L /usr/x86_64-linux-gnu …/build-tools/37.0.0/aapt2`) via a wrapper passed as
+`-Pandroid.aapt2FromMavenOverride=<wrapper>`; Java needs a local no-auth proxy and a truststore with the sandbox CA.
+Sandbox-only; never commit these settings.
+
 Limits: the sandbox has no NDK/Go/Rust, so the native cores (Aether, Psiphon, lyrebird, hev) cannot be built here; a
 local APK lacks them (see TEST_REPORT.md). Use CI for installable APKs.
 

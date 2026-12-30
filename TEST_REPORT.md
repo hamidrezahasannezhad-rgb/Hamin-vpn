@@ -1,3 +1,25 @@
+# Test report — 2.5.1 UI completion (branch `hamin/v3-ui-completion`), 2026-12-30
+
+Environment: sandbox aarch64 Debian 13, 2 CPUs, 7 GB RAM; Temurin JDK 21.0.13.1 (aarch64); Android SDK platform 37.1 +
+build-tools 37.0.0 (aapt2 is x86-64 only, run through qemu-user via `android.aapt2FromMavenOverride`, sandbox only);
+Gradle 9.9.4 wrapper, `--dependency-verification strict --no-daemon --max-workers=2`, `-Xmx3g`, Kotlin in-process;
+`libv2ray.aar` from CI run 52509627998 artifact `libv2ray-aar` (sha256 `63c3fabf…3ce5df`, = the AAR of run
+52354429153), copied to the git-ignored `V2rayNG/app/libs/`. No phone; no CI run.
+
+| Check | Result |
+|---|---|
+| `:app:compilePlaystoreDebugKotlin :app:compileFdroidDebugKotlin :app:compilePlaystoreReleaseKotlin :app:compileFdroidReleaseKotlin` | ✅ BUILD SUCCESSFUL at `2e21afd5` (2.5.1/769), warnings only, 0 errors |
+| `:app:testPlaystoreDebugUnitTest` | ✅ 1204 tests / 114 classes, 0 failures, 0 errors, 0 skipped (1169 before + 35 new); re-run 2026-12-30 with the `ServersScreen.kt` lint fix: same result |
+| `:app:testFdroidDebugUnitTest` | ✅ 1204 tests / 114 classes, 0 failures, 0 errors, 0 skipped (also re-run with the lint fix) |
+| New test classes | `BestServerSelectorTest` 17, `GeoIpCountryTest` 10 (incl. parsing the vendored `ci/geo/geoip.dat`), `BackupEncryptionTest` 8 — all pass; `V3SecurityTest` size assertion updated to the v2 header |
+| `:app:lintPlaystoreDebug` | 🟡 task fails on pre-existing errors: 311 errors, 472 warnings, 4 hints. Errors = 309 `MissingTranslation` (new strings lack non-Persian translations; not mass-fixed) + 2 `LocalContextGetResourceValueCall` in inherited `ui/mobile/base/EditorOutcomeEffect.kt` (unchanged since `6b74145d`). The `NonObservableLocale` error in `ServersScreen.kt` `localizedCount` is fixed (`LocalConfiguration.current.locales.get(0)`), 0 remaining. Report: `V2rayNG/app/build/reports/lint-results-playstoreDebug.*` (sandbox only) |
+| 16 KB pages (CI test APK of run 52509627998, arm64-v8a) | ✅ every `lib/arm64-v8a/*.so` has ELF LOAD alignment ≥ 16384 (Psiphon, lyrebird 65536); libs stored compressed (`useLegacyPackaging`) |
+| Strings | `values-fa` has 983/983 translatable keys of `values`; generated `strings_hamin.xml` reproducible from `tools/strings` |
+
+Pending device tests (A73) for 2.5.1: listed in [V3_UI_COMPLETION.md §5](docs/hamin/V3_UI_COMPLETION.md).
+
+---
+
 # Test report — HAMIN VPN Aurora 2.5.0 (Phase 1)
 
 Date: 2026-12-28 (Asia/Tehran). Environment: development sandbox (aarch64 Linux, JDK 21.0.13, Android SDK 37.1,

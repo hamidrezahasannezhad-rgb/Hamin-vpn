@@ -3,7 +3,24 @@
 Statuses: ✅ done and tested · 🟡 implemented, needs real-device test · 🔵 in progress · 🔴 not done / blocked.
 "Tested" here means compiled + unit tests in the sandbox; partial device observations are recorded separately in TEST_REPORT.md.
 
-## Unreleased — target 3.0.0
+## 2.5.1 (versionCode 4000769; F-Droid 50769xx) — branch `hamin/v3-ui-completion`, not yet built or released
+
+Built on the v3 integration line; the owner set the version to 2.5.1 (not 3.0.0) for this delivery.
+Details: [V3_UI_COMPLETION.md](docs/hamin/V3_UI_COMPLETION.md). Compiled (4 variants) and unit-tested in the sandbox;
+not device-tested, no CI run.
+- 🟡 Connect best on the Servers tab (scope = configs shown) and Home (all): bounded real-delay round, score from real
+  delay, smoothed age-weighted success rate, recent failures, jitter, weak thresholds and network memory (not
+  ping-only), connect, post-connect check, up to 3 candidates, cancel, clear errors. Per-profile test history (last 8
+  results) kept with the stored test result. — 3ef5be9a, cba07b5c
+- 🟡 Offline GeoIP country for configs with a literal server IP, from the geoip.dat already bundled for Xray (no new
+  database, no DNS lookups, anycast CDNs excluded); name-based country otherwise; "(by IP)" marker on cards. — af907a58, cba07b5c
+- 🟡 Encrypted backup & restore: AES-256-GCM, PBKDF2-SHA256 600k, authenticated v2 header; password + confirm +
+  strength hint on backup (file, share, WebDAV); password prompt on restore with clear wrong-password error and no
+  partial restore; plain HAMIN/PattNG/v2rayNG zips unchanged; plain backups drop the WebDAV password. — 07eb488d
+- 🟡 AMOLED: window background follows the Compose scheme; Persian digits in Servers chip counts.
+- 🟡 Version 2.5.1 / base 769 (playstore 4000769, F-Droid 5000000 + 100 × 769 + ABI, e.g. arm64 5076901); About → What's new lists 2.5.1.
+
+## Unreleased — later (3.0.0 plan)
 
 - Route UI work (c044d3fc) awaits Android validation. [Full scope](ROADMAP.md) is planned, not shipped.
 - 🟡 3.0.0 pure-Kotlin cores, unit-tested on JVM only and not wired to UI or engine yet: four-stage health and

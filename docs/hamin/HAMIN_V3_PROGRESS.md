@@ -177,3 +177,10 @@ Next (exact checkpoint):
 - `AndroidEngineAutoActions` restarts the core to apply a change and waits for it in `measure`; timing on a real
   device is not yet tested, and its DNS/IP-version value mapping follows existing settings keys only.
 - 3.0.0 version bump, upgrade test over 2.5.0 and final APK delivery are not done.
+
+## 2.5.1 UI completion pass (2026-12-30, branch `hamin/v3-ui-completion`)
+
+Connect best (reuses JitterEstimator, HealthThresholds, NetworkMemory), offline GeoIP country from the bundled
+geoip.dat, encrypted backup wired into the Backup screen (EncryptedBackup v2 format), AMOLED window background,
+version 2.5.1 / 769. Details and device checklist: [V3_UI_COMPLETION.md](V3_UI_COMPLETION.md).
+

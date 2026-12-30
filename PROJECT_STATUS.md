@@ -1,10 +1,25 @@
 # HAMIN VPN Aurora — project status
 
-Updated: 2026-12-28 (Asia/Tehran). Branch: `hamin/aurora-phase1` (repo `hamidrezahasannezhad-rgb/Hamin-vpn`, private).
+Updated: 2026-12-30 (Asia/Tehran; v3 UI completion section added). Earlier sections: 2026-12-28. Branch: `hamin/aurora-phase1` (repo `hamidrezahasannezhad-rgb/Hamin-vpn`, public as of 2026-12-30).
 Version: **2.5.0**, versionCode **4000768**, applicationId `com.hamin.vpn`.
 
 Legend: ✅ done and tested · 🟡 implemented, needs real-device test · 🔵 in progress · 🔴 not done / blocked.
 "Tested" = compiled and covered by the unit-test run in the sandbox. **No Phase 1 build has been installed on a phone.** Release-signed APKs built in CI run 52354429153.
+
+## 2.5.1 UI completion pass — 2026-12-30 (branch `hamin/v3-ui-completion`, from `hamin/v3-integration` @ 6b74145d)
+Version **2.5.1 / versionCode 4000769** (base 769; owner decision: ships as 2.5.1, not 3.0.0). Not merged, no tag, no CI run, no device test. See
+[V3_UI_COMPLETION.md](docs/hamin/V3_UI_COMPLETION.md).
+
+| Area | Status | Notes |
+|---|---|---|
+| Connect best (Servers + Home), multi-factor score, fallback | 🟡 | unit-tested logic; device test pending |
+| Offline GeoIP country (literal IPs, bundled geoip.dat) | 🟡 | unit-tested incl. vendored snapshot; device timing pending |
+| Encrypted backup & restore (AES-256-GCM, PBKDF2 600k) | 🟡 | unit-tested crypto; UI/device pending |
+| Selective backup | 🔴 | not cleanly possible on whole-MMKV backup (documented) |
+| Persian strings completeness | ✅ | 983/983 translatable keys present in values-fa |
+| 16 KB page alignment (arm64 libs, CI test APK 52509627998) | ✅ | all LOAD segments ≥ 16 KB |
+| Compile 4 variants + unit tests | ✅ | see TEST_REPORT.md (v3 UI completion section) |
+| Lint (`lintPlaystoreDebug`) | 🟡 | 311 errors (309 MissingTranslation in non-Persian locales, 2 inherited LocalContextGetResourceValueCall in EditorOutcomeEffect.kt), 472 warnings, 4 hints; no new errors from this pass |
 
 ## Summary
 | Area | Status | Notes |
