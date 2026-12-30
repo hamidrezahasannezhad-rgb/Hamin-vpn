@@ -126,7 +126,8 @@ class V3EngineMonitor(
                 totalFail = 0
                 lastJitter = null
                 sampleCount = 0
-                disconnectCount = 0
+                // disconnectCount is kept across a reconnect so the stability score can see the drop that just
+                // ended the previous session; it is cleared only by reset().
             }
             sampleCount += 1
             totalSuccess += sample.successCount.coerceAtLeast(0)

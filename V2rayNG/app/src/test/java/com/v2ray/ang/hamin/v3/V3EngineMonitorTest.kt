@@ -101,6 +101,25 @@ class V3EngineMonitorTest {
         assertNull(tick.ipLock)
     }
 
+    @Test fun disconnectBeforeReconnectLowersStabilityScore() {
+        val monitor = V3EngineMonitor(FailoverConfig(confirmFailures = 5))
+        val fresh = V3EngineMonitor(FailoverConfig(confirmFailures = 5))
+        // One running sample, one drop, then a reconnect with five healthy samples.
+        monitor.onSample(sample(), candidates, 1_000L)
+        monitor.onSample(sample(running = false, latency = null, profileId = "p1"), candidates, 2_000L)
+        var withDrop = monitor.onSample(sample(), candidates, 3_000L)
+        var withoutDrop = fresh.onSample(sample(), candidates, 3_000L)
+        for (i in 1..5) {
+            withDrop = monitor.onSample(sample(), candidates, 3_000L + i * 1_000L)
+            withoutDrop = fresh.onSample(sample(), candidates, 3_000L + i * 1_000L)
+        }
+        assertTrue(withDrop.stability!!.verified)
+        assertTrue(withoutDrop.stability!!.verified)
+        // The reconnect keeps the drop in the session, so its score is lower than an uninterrupted session.
+        assertTrue(withDrop.stability!!.value < withoutDrop.stability!!.value)
+        assertTrue(withoutDrop.stability!!.value - withDrop.stability!!.value >= 5)
+    }
+
     @Test fun ipLockReportsChangeAndKeepsBaseline() {
         val monitor = V3EngineMonitor()
         val first = monitor.onSample(sample(), candidates, 1_000L)

@@ -20,6 +20,9 @@ import kotlinx.coroutines.launch
  */
 object V3EngineRuntime {
     private const val TICK_DELAY_MS = 15_000L
+    // While the VPN service is down the loop only checks the running state; a slower poll keeps the process
+    // from waking every 15 s after a tile or widget started the daemon process.
+    private const val IDLE_DELAY_MS = 60_000L
     private val lock = Any()
     private var scope: CoroutineScope? = null
     private var job: Job? = null
@@ -69,7 +72,7 @@ object V3EngineRuntime {
             } catch (e: Exception) {
                 LogUtil.e(AppConfig.TAG, "V3Engine: monitor tick failed", e)
             }
-            delay(TICK_DELAY_MS)
+            delay(if (AndroidVpnEngine.isRunning()) TICK_DELAY_MS else IDLE_DELAY_MS)
         }
     }
 }
