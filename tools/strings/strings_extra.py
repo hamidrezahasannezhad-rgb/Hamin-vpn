@@ -181,4 +181,20 @@ extra = {
 "hamin_stats_clear": ("Clear history", "پاک کردن تاریخچه"),
 "hamin_stats_clear_confirm": ("Delete all stored sessions and decisions from this device?", "همهٔ جلسه‌ها و تصمیم‌های ذخیره‌شده از این دستگاه حذف شود؟"),
 "hamin_stats_up_down": ("↑ %1$s · ↓ %2$s", "↑ %1$s · ↓ %2$s"),
+# V3 UI completion: connect best
+"hamin_best_connect": ("Connect best", "اتصال به بهترین"),
+"hamin_best_connect_shown": ("Connect best of shown (%1$d)", "اتصال به بهترینِ نمایش‌داده‌شده‌ها (%1$d)"),
+"hamin_best_testing": ("Finding the best config · testing %1$d", "یافتن بهترین کانفیگ · تست %1$d مورد"),
+"hamin_best_testing_hint": ("Real delay test, then a score from delay, recent success rate, failures, jitter and network memory.", "تست تأخیر واقعی، سپس امتیاز از تأخیر، نرخ موفقیت اخیر، خطاها، نوسان و حافظهٔ شبکه."),
+"hamin_best_connecting": ("Connecting · attempt %1$d of %2$d", "در حال اتصال · تلاش %1$d از %2$d"),
+"hamin_best_verifying": ("Checking the connection…", "بررسی اتصال…"),
+"hamin_best_connected": ("Connected to the best config", "به بهترین کانفیگ وصل شد"),
+"hamin_best_failed": ("Could not connect to a good config", "اتصال به کانفیگ مناسب ممکن نشد"),
+"hamin_best_cancelled": ("Connect best stopped", "اتصال به بهترین متوقف شد"),
+"hamin_best_err_empty": ("No configs in this view.", "کانفیگی در این نما نیست."),
+"hamin_best_err_test": ("The real delay test did not finish. Try again or check the test settings.", "تست تأخیر واقعی کامل نشد. دوباره تلاش کنید یا تنظیمات تست را بررسی کنید."),
+"hamin_best_err_none": ("No config passed the real delay test.", "هیچ کانفیگی از تست تأخیر واقعی عبور نکرد."),
+"hamin_best_err_attempts": ("%1$d best configs failed to connect or carry data.", "%1$d کانفیگ برتر وصل نشدند یا داده عبور ندادند."),
+# V3 UI completion: offline GeoIP country
+"hamin_country_by_ip": ("%1$s (by IP)", "%1$s (از روی IP)"),
 }

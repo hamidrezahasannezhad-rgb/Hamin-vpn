@@ -25,6 +25,15 @@ import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.extension.matchesPattern
 import com.v2ray.ang.extension.moveItem
 import com.v2ray.ang.handler.AngConfigManager
+import com.v2ray.ang.hamin.v3.engine.AndroidVpnEngine
+import com.v2ray.ang.hamin.v3.memory.MemoryQuery
+import com.v2ray.ang.hamin.v3.memory.NetworkMemory
+import com.v2ray.ang.hamin.v3.select.BestConnectActions
+import com.v2ray.ang.hamin.v3.select.BestConnectResult
+import com.v2ray.ang.hamin.v3.select.BestConnectStep
+import com.v2ray.ang.hamin.v3.select.BestConnector
+import com.v2ray.ang.hamin.v3.select.BestServerSelector
+import com.v2ray.ang.hamin.v3.select.SelectionCandidate
 import com.v2ray.ang.ui.mobile.main.MainAction
 import com.v2ray.ang.ui.mobile.main.MainServiceEvent
 import com.v2ray.ang.ui.mobile.main.MainStatus
@@ -43,6 +52,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -166,7 +181,7 @@ class MainViewModel(
     private var bulkTestJob: Job? = null
 
     /** HAMIN: every config across subscriptions, for the Servers tab, the Home card and the map; read on demand. */
-    private val catalog = ConfigCatalog(dataSource, viewModelScope)
+    private val catalog = ConfigCatalog(dataSource, viewModelScope) { com.v2ray.ang.hamin.geo.HaminGeoIp.countryOf(it) }
     val catalogState: StateFlow<CatalogState> = catalog.state
 
     private val initialPageReady = CompletableDeferred<Unit>()
@@ -205,6 +220,7 @@ class MainViewModel(
             MainServiceEvent.StateStartSuccess -> {
                 toastSuccess(R.string.toast_services_success)
                 updateRunningState(true)
+                startOutcomes.tryEmit(true)
             }
 
             is MainServiceEvent.StateStartFailure -> {
@@ -216,6 +232,7 @@ class MainViewModel(
                     toastError(R.string.toast_services_failure)
                 }
                 updateRunningState(false)
+                startOutcomes.tryEmit(false)
             }
 
             is MainServiceEvent.StateConnecting -> {
@@ -229,6 +246,7 @@ class MainViewModel(
                 // PattNG: the delay, then the IP lookup, of this request only; a late reply to an older one changes nothing.
                 if (!uiState.value.isRunning || !testRequests.answerCurrent(event.requestId)) return
                 val testedGuid = exitRequestGuid
+                connectionTestResults.tryEmit(testedGuid to event.result)
                 _uiState.update {
                     if (!it.isRunning || it.selectedGuid != testedGuid) return@update it
                     it.copy(
@@ -264,7 +282,10 @@ class MainViewModel(
 
             is MainServiceEvent.MeasureDelayCancelled -> {
                 // PattNG: a test cancelled before its delay came in ends; a cancelled IP lookup leaves the delay shown.
-                if (testRequests.completeCurrent(event.requestId)) resetTestStatus()
+                if (testRequests.completeCurrent(event.requestId)) {
+                    connectionTestResults.tryEmit(exitRequestGuid to ConnectionTestResult(-1L))
+                    resetTestStatus()
+                }
             }
 
             is MainServiceEvent.MeasureConfigCancelled -> onTestsFinished(event.requestId, cancelled = true)
@@ -1064,6 +1085,7 @@ class MainViewModel(
 
     // ---------- Testing ----------
     fun cancelAllPing() {
+        bestTestRound?.second?.complete(false)
         catalog.onTestsEnded()
         bulkTestJob?.cancel()
         bulkTestJob = null
@@ -1149,6 +1171,7 @@ class MainViewModel(
     }
 
     private fun onTestsFinished(requestId: String, cancelled: Boolean = false) {
+        bestTestRound?.let { (id, done) -> if (id == requestId) done.complete(!cancelled) }
         if (testRequests.completeBulk(requestId) == null) return
         catalog.onTestsEnded()
         // The service may have saved results that the UI hasn't flushed yet.
@@ -1208,9 +1231,9 @@ class MainViewModel(
      * test URL), in the test service, which runs beside the active connection without restarting it. Results are stored
      * with their time and reported one by one.
      */
-    fun testServers(guids: List<String>, onlyTcp: Boolean) {
+    fun testServers(guids: List<String>, onlyTcp: Boolean): String? {
         val unique = guids.distinct()
-        if (unique.isEmpty()) return
+        if (unique.isEmpty()) return null
         cancelAllPing()
         val request = testRequests.beginBulk("")
         catalog.onTestStarted(unique, onlyTcp)
@@ -1227,6 +1250,7 @@ class MainViewModel(
             }
             sendMsg2TestService(message, request.id)
         }
+        return request.id
     }
 
     fun dismissTestSummary() = catalog.dismissProgress()
@@ -1259,7 +1283,156 @@ class MainViewModel(
         }
     }
 
+    // ---------- HAMIN: connect best ----------
+
+    private val _bestConnect = MutableStateFlow<BestConnectUiState?>(null)
+    val bestConnectState: StateFlow<BestConnectUiState?> = _bestConnect.asStateFlow()
+
+    /** Actions the screen hands to the Activity (select, start): only the Activity can ask for the VPN permission. */
+    private val connectCommandChannel = Channel<MainAction>(Channel.BUFFERED)
+    val connectCommands: Flow<MainAction> = connectCommandChannel.receiveAsFlow()
+
+    private val startOutcomes = MutableSharedFlow<Boolean>(extraBufferCapacity = 8)
+    private val connectionTestResults = MutableSharedFlow<Pair<String?, ConnectionTestResult>>(extraBufferCapacity = 8)
+    private var bestTestRound: Pair<String, CompletableDeferred<Boolean>>? = null
+    private var bestConnectJob: Job? = null
+
+    /**
+     * HAMIN: tests [scopeGuids] (the configs the user is looking at) with real delay, picks the best one by
+     * [BestServerSelector] (real delay, consistency, recent failures, jitter, age, network memory), connects and checks
+     * the connection with the app's connection test; on failure tries the next one (at most
+     * [BestServerSelector.DEFAULT_MAX_ATTEMPTS]). [preferFavorites] ranks favorites first.
+     */
+    fun connectBest(scopeGuids: List<String>, preferFavorites: Boolean = false) {
+        if (_bestConnect.value?.running == true) return
+        val scopeSet = scopeGuids.toHashSet()
+        bestConnectJob?.cancel()
+        bestConnectJob = viewModelScope.launch {
+            val entries = catalog.state.value.entries.filter { it.guid in scopeSet }
+            val memory = withContext(ioDispatcher) { networkMemoryFor(entries) }
+            val candidates = entries.map { SelectionCandidate(it.guid, it.favorite, it.history, memory[it.guid]) }
+            val actions = object : BestConnectActions {
+                override suspend fun testRealDelay(guids: List<String>): Boolean {
+                    val requestId = testServers(guids, onlyTcp = false) ?: return false
+                    val done = CompletableDeferred<Boolean>()
+                    bestTestRound = requestId to done
+                    try {
+                        val finished = withTimeoutOrNull(BEST_TEST_TIMEOUT_MS) { done.await() }
+                        if (finished == null) {
+                            // Out of time: stop the round and rank what came in.
+                            cancelAllPing()
+                            return catalog.state.value.entries.any { it.guid in guids && it.delayMillis != 0L }
+                        }
+                        return finished
+                    } finally {
+                        bestTestRound = null
+                    }
+                }
+
+                override suspend fun candidatesAfterTest(): List<SelectionCandidate> {
+                    delay(BEST_RESULT_SETTLE_MS) // the catalog applies results in short batches
+                    return catalog.state.value.entries.filter { it.guid in scopeSet }
+                        .map { SelectionCandidate(it.guid, it.favorite, it.history, memory[it.guid]) }
+                }
+
+                override suspend fun connect(guid: String): Boolean {
+                    val state = uiState.value
+                    if (state.isRunning && state.selectedGuid == guid) return true
+                    val outcome = CompletableDeferred<Boolean>()
+                    val watcher = launch { outcome.complete(startOutcomes.first()) }
+                    if (state.selectedGuid != guid) connectCommandChannel.send(MainAction.SelectServer(guid))
+                    if (!state.isRunning) connectCommandChannel.send(MainAction.ToggleService)
+                    val started = withTimeoutOrNull(BEST_START_TIMEOUT_MS) { outcome.await() } ?: false
+                    watcher.cancel()
+                    return started && uiState.value.isRunning
+                }
+
+                override suspend fun verify(guid: String): Boolean {
+                    repeat(BEST_VERIFY_TRIES) { attempt ->
+                        if (attempt > 0) delay(BEST_VERIFY_RETRY_MS)
+                        if (!uiState.value.isRunning || uiState.value.selectedGuid != guid) return false
+                        val result = CompletableDeferred<ConnectionTestResult>()
+                        val watcher = launch { result.complete(connectionTestResults.first { it.first == guid }.second) }
+                        testCurrentServerRealPing()
+                        val r = withTimeoutOrNull(BEST_VERIFY_TIMEOUT_MS) { result.await() }
+                        watcher.cancel()
+                        if (r != null && r.delayMillis > 0L) return true
+                    }
+                    return false
+                }
+
+                override fun onProgress(step: BestConnectStep) {
+                    _bestConnect.value = when (step) {
+                        is BestConnectStep.Testing -> BestConnectUiState(BestConnectUiState.Phase.Testing, testCount = step.count)
+                        is BestConnectStep.Connecting -> (_bestConnect.value ?: BestConnectUiState(BestConnectUiState.Phase.Connecting)).copy(
+                            phase = BestConnectUiState.Phase.Connecting,
+                            attempt = step.attempt,
+                            maxAttempts = step.maxAttempts,
+                            serverName = catalog.state.value.entry(step.guid)?.remarks.orEmpty(),
+                        )
+                        is BestConnectStep.Verifying -> (_bestConnect.value ?: BestConnectUiState(BestConnectUiState.Phase.Verifying)).copy(
+                            phase = BestConnectUiState.Phase.Verifying,
+                            attempt = step.attempt,
+                        )
+                    }
+                }
+            }
+            try {
+                val result = BestConnector.run(
+                    scope = candidates,
+                    actions = actions,
+                    nowMillis = { System.currentTimeMillis() },
+                    preferFavorites = preferFavorites,
+                )
+                _bestConnect.value = when (result) {
+                    is BestConnectResult.Connected -> (_bestConnect.value ?: BestConnectUiState(BestConnectUiState.Phase.Connected)).copy(
+                        phase = BestConnectUiState.Phase.Connected,
+                        serverName = catalog.state.value.entry(result.chosen.guid)?.remarks.orEmpty(),
+                        latencyMillis = result.chosen.latencyMillis,
+                        attempt = result.attempt,
+                    )
+                    is BestConnectResult.Failed -> (_bestConnect.value ?: BestConnectUiState(BestConnectUiState.Phase.Failed)).copy(
+                        phase = BestConnectUiState.Phase.Failed,
+                        failure = result.reason,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                _bestConnect.value = (_bestConnect.value ?: BestConnectUiState(BestConnectUiState.Phase.Cancelled))
+                    .copy(phase = BestConnectUiState.Phase.Cancelled)
+                throw cancelled
+            } catch (error: Exception) {
+                LogUtil.e(AppConfig.TAG, "HAMIN: connect best failed", error)
+                _bestConnect.value = BestConnectUiState(BestConnectUiState.Phase.Failed)
+            }
+        }
+    }
+
+    /** Stops a running "connect best" (and its test round); a connection already made stays. */
+    fun cancelBestConnect() {
+        val wasTesting = _bestConnect.value?.phase == BestConnectUiState.Phase.Testing
+        bestConnectJob?.cancel()
+        bestConnectJob = null
+        if (wasTesting) cancelAllPing()
+    }
+
+    fun dismissBestConnect() {
+        if (_bestConnect.value?.running != true) _bestConnect.value = null
+    }
+
+    /** Network memory (real traffic on this network and day part) for [entries]; empty when it has nothing or fails. */
+    private fun networkMemoryFor(entries: List<ConfigEntry>): Map<String, com.v2ray.ang.hamin.v3.memory.MemoryCandidate> =
+        runCatching {
+            val now = System.currentTimeMillis()
+            val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+            val versions = entries.associate { it.guid to it.profile.configVersion }
+            NetworkMemory.rank(
+                AndroidVpnEngine.loadObservations(),
+                MemoryQuery(AndroidVpnEngine.networkKeyNow(app), NetworkMemory.dayPart(hour), versions, now),
+            ).associateBy { it.profileId }
+        }.getOrDefault(emptyMap())
+
     override fun onCleared() {
+        bestConnectJob?.cancel()
         setupGroupJob?.cancel()
         preloadJob?.cancel()
         selectedGroupLoadJob?.cancel()
@@ -1397,6 +1570,14 @@ class MainViewModel(
     companion object {
         private const val SEARCH_QUERY_KEY = "main_search_query"
         private const val TEST_RESULT_FLUSH_INTERVAL_MS = 500L
+
+        // HAMIN connect best: bounds of each step.
+        private const val BEST_TEST_TIMEOUT_MS = 120_000L
+        private const val BEST_RESULT_SETTLE_MS = 600L
+        private const val BEST_START_TIMEOUT_MS = 45_000L
+        private const val BEST_VERIFY_TRIES = 2
+        private const val BEST_VERIFY_TIMEOUT_MS = 15_000L
+        private const val BEST_VERIFY_RETRY_MS = 1_500L
 
         /**
          * PattNG: what becomes of a reading of a group numbered [number] when the one shown last is [lastShown], taken

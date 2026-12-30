@@ -153,6 +153,7 @@ fun AuroraHomeScreen(
     LaunchedEffect(Unit) { mainViewModel.activateCatalog() }
     val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
     val catalog by mainViewModel.catalogState.collectAsStateWithLifecycle()
+    val bestConnect by mainViewModel.bestConnectState.collectAsStateWithLifecycle()
     val selectedEntry = catalog.entry(uiState.selectedGuid)
 
     val isRunning = uiState.isRunning
@@ -479,9 +480,13 @@ fun AuroraHomeScreen(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (selectedEntry != null && selectedEntry.subscriptionName.isNotBlank()) {
+                        val destinationLine = selectedEntry?.let {
+                            listOfNotNull(com.v2ray.ang.ui.mobile.hamin.countryLabel(it), it.subscriptionName.takeIf { n -> n.isNotBlank() })
+                                .joinToString(" · ")
+                        }.orEmpty()
+                        if (destinationLine.isNotBlank()) {
                             Text(
-                                text = selectedEntry.subscriptionName,
+                                text = destinationLine,
                                 color = theme.secondaryText,
                                 fontSize = 12.sp,
                                 maxLines = 1,
@@ -524,6 +529,33 @@ fun AuroraHomeScreen(
                 }
             }
 
+            // HAMIN: connect best across every config (real delay round, score, connect, verify).
+            if (catalog.entries.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                val bestRunning = bestConnect?.running == true
+                HaminActionButton(
+                    iconRes = R.drawable.ic_flash_on_24dp,
+                    label = stringResource(R.string.hamin_best_connect),
+                    enabled = !bestRunning,
+                    tint = theme.accent,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = theme.horizontalMargin),
+                    onClick = { mainViewModel.connectBest(catalog.entries.map { it.guid }) },
+                )
+            }
+            bestConnect?.let { best ->
+                Spacer(Modifier.height(8.dp))
+                com.v2ray.ang.ui.mobile.hamin.BestConnectCard(
+                    state = best,
+                    onCancel = { mainViewModel.cancelBestConnect() },
+                    onDismiss = { mainViewModel.dismissBestConnect() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = theme.horizontalMargin),
+                )
+            }
+
             if (dashboardStyle == DashboardStyle.LiveRoute) {
                 Spacer(Modifier.height(12.dp))
                 LiveRouteCard(
@@ -538,7 +570,7 @@ fun AuroraHomeScreen(
                     exitTest = exitTest,
                     isTesting = uiState.isTesting,
                     connectionState = connectionState,
-                    declaredCode = selectedEntry?.countryCode,
+                    declaredCode = selectedEntry?.nameCountryCode,
                     animate = resumed && !reducedMotion,
                     reducedMotion = reducedMotion,
                     onCheckOrigin = if (!isRunning && !originChecking) ({ showOriginConsent = true }) else null,
@@ -555,7 +587,7 @@ fun AuroraHomeScreen(
                         isTesting = uiState.isTesting,
                         unknown = unknown,
                     )
-                    ExitMismatch(theme, selectedEntry?.countryCode, exitCode)
+                    ExitMismatch(theme, selectedEntry?.nameCountryCode, exitCode)
                 }
             }
 
@@ -903,7 +935,8 @@ private fun SheetServerRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(entry.remarks.ifBlank { entry.endpoint }, color = HaminColors.TextPrimary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                listOf(entry.protocol, entry.subscriptionName).filter { it.isNotBlank() }.joinToString(" · "),
+                listOfNotNull(com.v2ray.ang.ui.mobile.hamin.countryLabel(entry), entry.protocol, entry.subscriptionName)
+                    .filter { it.isNotBlank() }.joinToString(" · "),
                 color = HaminColors.TextSecondary,
                 fontSize = 11.sp,
                 maxLines = 1,

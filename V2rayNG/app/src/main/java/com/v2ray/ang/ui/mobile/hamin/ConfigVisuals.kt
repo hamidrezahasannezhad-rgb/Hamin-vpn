@@ -60,6 +60,21 @@ fun FlagBadge(code: String?, modifier: Modifier = Modifier, width: Dp = 30.dp, h
     }
 }
 
+/**
+ * HAMIN: the country line of a config, the same on every card: its localized name, marked when it comes from the
+ * offline GeoIP lookup of the server IP rather than from the config's name; null when unknown.
+ */
+@Composable
+fun countryLabel(entry: ConfigEntry): String? {
+    val code = entry.countryCode ?: return null
+    val name = CountryResolver.displayName(code)
+    return if (entry.countrySource == com.v2ray.ang.vm.CountrySource.GeoIp) {
+        androidx.compose.ui.res.stringResource(com.v2ray.ang.R.string.hamin_country_by_ip, name)
+    } else {
+        name
+    }
+}
+
 @Composable
 fun healthColor(health: ConfigHealth): Color = when (health) {
     ConfigHealth.Available -> HaminColors.Success

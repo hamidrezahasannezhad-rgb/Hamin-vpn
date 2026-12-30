@@ -28,7 +28,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -79,6 +81,12 @@ fun HaminRoot(
     val stateHolder = rememberSaveableStateHolder()
 
     BackHandler(enabled = tab != HaminTab.Home) { tabName = HaminTab.Home.name }
+
+    // HAMIN connect best: select/start requests go through the Activity (VPN permission), whichever tab is shown.
+    val currentOnAction by rememberUpdatedState(onAction)
+    LaunchedEffect(mainViewModel) {
+        mainViewModel.connectCommands.collect { currentOnAction(it) }
+    }
 
     // Measure the bar (including gesture / three-button insets) outside the scroll viewport.
     val contentPadding = PaddingValues(bottom = 8.dp)

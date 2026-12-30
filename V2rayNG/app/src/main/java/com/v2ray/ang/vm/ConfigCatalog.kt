@@ -4,6 +4,8 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.isComplexType
+import com.v2ray.ang.hamin.v3.select.TestHistory
+import com.v2ray.ang.hamin.v3.select.TestSample
 import com.v2ray.ang.ui.mobile.hamin.CountryResolver
 import com.v2ray.ang.util.LogUtil
 import kotlinx.coroutines.CancellationException
@@ -21,6 +23,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+/** HAMIN: where the shown country of a config comes from. */
+enum class CountrySource { GeoIp, Name, None }
+
+/** HAMIN: a config's shown country and where it came from. */
+data class ResolvedCountry(val code: String?, val source: CountrySource)
+
 /** HAMIN: health of a config as its last real test left it. Timeout is not told apart: the core reports -1 for both. */
 enum class ConfigHealth { Available, Failed, Testing, Untested }
 
@@ -34,13 +42,21 @@ data class ConfigEntry(
     val protocol: String,
     val transport: String,
     val security: String,
-    /** ISO code declared in the name, see [CountryResolver]; null when not reliable. */
+    /**
+     * ISO code shown for the config: from an offline GeoIP lookup of a literal server IP when listed, otherwise the
+     * one declared in the name ([CountryResolver]); null when neither is reliable. See [countrySource].
+     */
     val countryCode: String?,
     /** >0 delay in ms, <0 failed, 0 untested. */
     val delayMillis: Long,
     /** When the last result was stored (ms since epoch); 0 when unknown (results stored before HAMIN kept the time). */
     val testedAt: Long,
     val favorite: Boolean,
+    /** HAMIN: recent test results, oldest first (see [TestHistory]); scored by "connect best". */
+    val history: List<TestSample> = emptyList(),
+    /** HAMIN: the country the name declares ([CountryResolver]), kept for the "declared vs. measured exit" check. */
+    val nameCountryCode: String? = countryCode,
+    val countrySource: CountrySource = if (countryCode != null) CountrySource.Name else CountrySource.None,
 ) {
     fun health(testing: Set<String>): ConfigHealth = when {
         guid in testing -> ConfigHealth.Testing
@@ -86,6 +102,8 @@ data class CatalogState(
 internal class ConfigCatalog(
     private val source: MainDataSource,
     private val scope: CoroutineScope,
+    /** Offline country of a literal IP (never a DNS lookup); null when unknown. */
+    private val geoLookup: (String) -> String? = { null },
 ) {
     private val _state = MutableStateFlow(CatalogState())
     val state: StateFlow<CatalogState> = _state.asStateFlow()
@@ -95,6 +113,7 @@ internal class ConfigCatalog(
     private var loadJob: Job? = null
     private val pendingLock = Any()
     private val pending = LinkedHashMap<String, Pair<Long, Long>>()
+    private val pendingKinds = HashMap<String, Boolean>()
     private var flushJob: Job? = null
     private val loadMutex = Mutex()
 
@@ -142,6 +161,7 @@ internal class ConfigCatalog(
                             delayMillis = aff?.testDelayMillis ?: 0L,
                             testedAt = aff?.testTimeMillis ?: 0L,
                             favorite = guid in favorites,
+                            history = TestHistory.decode(aff?.recentResults),
                         )
                     }
                 }
@@ -149,17 +169,41 @@ internal class ConfigCatalog(
         }
         val applied = synchronized(pendingLock) { applyPending(entries) }
         _state.update { it.copy(loaded = true, entries = applied, subscriptions = catalogSubs) }
+        applyGeoCountries(applied)
+    }
+
+    /**
+     * Second step of a load: the offline GeoIP country of configs with a literal IP. The list is shown first with the
+     * names' countries, since the first lookup reads the GeoIP data (once per process).
+     */
+    private suspend fun applyGeoCountries(entries: List<ConfigEntry>) {
+        val geo = HashMap<String, ResolvedCountry>()
+        for (e in entries) {
+            currentCoroutineContext().ensureActive()
+            val server = if (e.profile.configType.isComplexType()) null else e.profile.server
+            if (server.isNullOrBlank() || com.v2ray.ang.hamin.geo.GeoIpCountry.parseLiteral(server) == null) continue
+            val resolved = resolveCountry(server, e.nameCountryCode, geoLookup)
+            if (resolved.code != e.countryCode || resolved.source != e.countrySource) geo[e.guid] = resolved
+        }
+        if (geo.isEmpty()) return
+        _state.update { s ->
+            s.copy(entries = s.entries.map { e -> geo[e.guid]?.let { e.copy(countryCode = it.code, countrySource = it.source) } ?: e })
+        }
     }
 
     private fun applyPending(entries: List<ConfigEntry>): List<ConfigEntry> {
         if (pending.isEmpty()) return entries
-        return entries.map { e -> pending[e.guid]?.let { (d, t) -> e.copy(delayMillis = d, testedAt = t) } ?: e }
+        return entries.map { e -> pending[e.guid]?.let { (d, t) -> withResult(e, d, t, pendingKinds[e.guid]) } ?: e }
     }
 
     /** Marks [guids] as testing, clears their shown result, and starts counting a bulk test. */
     fun onTestStarted(guids: Collection<String>, onlyTcp: Boolean) {
         val set = guids.toHashSet()
-        synchronized(pendingLock) { pending.clear() }
+        synchronized(pendingLock) {
+            pending.clear()
+            pendingKinds.clear()
+        }
+        currentRealKind = !onlyTcp
         _state.update { s ->
             s.copy(
                 entries = s.entries.map { if (it.guid in set && (it.delayMillis != 0L || it.testedAt != 0L)) it.copy(delayMillis = 0L, testedAt = 0L) else it },
@@ -172,7 +216,10 @@ internal class ConfigCatalog(
     /** One result reported by the test service; applied in a batch shortly after. */
     fun onTestResult(guid: String, delayMillis: Long) {
         val now = System.currentTimeMillis()
-        synchronized(pendingLock) { pending[guid] = delayMillis to now }
+        synchronized(pendingLock) {
+            pending[guid] = delayMillis to now
+            pendingKinds[guid] = currentRealKind
+        }
         if (flushJob?.isActive == true) return
         flushJob = scope.launch {
             delay(FLUSH_MS)
@@ -181,14 +228,16 @@ internal class ConfigCatalog(
     }
 
     private fun flush() {
-        val batch = synchronized(pendingLock) {
+        val (batch, kinds) = synchronized(pendingLock) {
             val copy = LinkedHashMap(pending)
+            val kindCopy = HashMap(pendingKinds)
             pending.clear()
-            copy
+            pendingKinds.clear()
+            copy to kindCopy
         }
         if (batch.isEmpty()) return
         _state.update { s ->
-            val entries = s.entries.map { e -> batch[e.guid]?.let { (d, t) -> e.copy(delayMillis = d, testedAt = t) } ?: e }
+            val entries = s.entries.map { e -> batch[e.guid]?.let { (d, t) -> withResult(e, d, t, kinds[e.guid]) } ?: e }
             val ok = batch.values.count { it.first > 0L }
             val failed = batch.size - ok
             s.copy(
@@ -225,8 +274,34 @@ internal class ConfigCatalog(
         }
     }
 
+    /** Kind of the bulk test in progress: true for real delay, false for TCP. */
+    @Volatile
+    private var currentRealKind = true
+
     companion object {
         private const val FLUSH_MS = 400L
+
+        /**
+         * HAMIN country order: a literal IP in the config -> offline GeoIP; a host name is not resolved (no DNS lookup
+         * of its own, for privacy) -> the country the name declares; else none.
+         */
+        internal fun resolveCountry(server: String?, nameCode: String?, geoLookup: (String) -> String?): ResolvedCountry {
+            val literal = server?.trim()?.takeIf { com.v2ray.ang.hamin.geo.GeoIpCountry.parseLiteral(it) != null }
+            val geo = literal?.let { runCatching { geoLookup(it) }.getOrNull() }
+            return when {
+                geo != null -> ResolvedCountry(geo, CountrySource.GeoIp)
+                nameCode != null -> ResolvedCountry(nameCode, CountrySource.Name)
+                else -> ResolvedCountry(null, CountrySource.None)
+            }
+        }
+
+        /** [e] with a new result; a result of known kind is also added to its in-memory history, as storage does. */
+        internal fun withResult(e: ConfigEntry, delayMillis: Long, testedAt: Long, real: Boolean?): ConfigEntry =
+            e.copy(
+                delayMillis = delayMillis,
+                testedAt = testedAt,
+                history = if (real == null) e.history else TestHistory.append(e.history, TestSample(delayMillis, testedAt, real), testedAt),
+            )
 
         fun buildEntry(
             guid: String,
@@ -235,6 +310,8 @@ internal class ConfigCatalog(
             delayMillis: Long,
             testedAt: Long,
             favorite: Boolean,
+            history: List<TestSample> = emptyList(),
+            geoLookup: (String) -> String? = { null },
         ): ConfigEntry {
             val type = profile.configType
             val transport = if (type.isComplexType() || type == EConfigType.AETHER) "" else profile.network.orEmpty()
@@ -242,6 +319,12 @@ internal class ConfigCatalog(
             val security = if (type.isComplexType()) "" else profile.security.orEmpty().let {
                 if (it.equals("tls", true) && profile.insecure == true) "tls (insecure)" else it
             }
+            val nameCode = CountryResolver.fromRemarks(profile.remarks)
+            val country = resolveCountry(
+                server = if (type.isComplexType()) null else profile.server,
+                nameCode = nameCode,
+                geoLookup = geoLookup,
+            )
             return ConfigEntry(
                 guid = guid,
                 profile = profile,
@@ -251,10 +334,13 @@ internal class ConfigCatalog(
                 protocol = type.name,
                 transport = transport,
                 security = security,
-                countryCode = CountryResolver.fromRemarks(profile.remarks),
+                countryCode = country.code,
                 delayMillis = delayMillis,
                 testedAt = testedAt,
                 favorite = favorite,
+                history = history,
+                nameCountryCode = nameCode,
+                countrySource = country.source,
             )
         }
     }

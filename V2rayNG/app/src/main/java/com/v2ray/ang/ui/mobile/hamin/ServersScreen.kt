@@ -145,6 +145,7 @@ fun ServersScreen(
     LaunchedEffect(Unit) { mainViewModel.activateCatalog() }
     val catalog by mainViewModel.catalogState.collectAsStateWithLifecycle()
     val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
+    val bestConnect by mainViewModel.bestConnectState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     var query by rememberSaveable { mutableStateOf("") }
@@ -231,6 +232,16 @@ fun ServersScreen(
                 title = stringResource(R.string.hamin_tab_servers),
                 subtitle = if (catalog.loaded) stringResource(R.string.hamin_servers_count, shown.size, catalog.entries.size) else null
             ) {
+                IconButton(
+                    onClick = { mainViewModel.connectBest(shown.map { it.guid }, preferFavorites = filter == ServerFilter.Favorites) },
+                    enabled = shown.isNotEmpty() && bestConnect?.running != true,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_flash_on_24dp),
+                        stringResource(R.string.hamin_best_connect),
+                        tint = if (shown.isNotEmpty() && bestConnect?.running != true) HaminColors.Teal else HaminColors.TextSecondary
+                    )
+                }
                 IconButton(onClick = onOpenImport) {
                     Icon(painterResource(R.drawable.ic_add_24dp), stringResource(R.string.hamin_import_title), tint = HaminColors.TextPrimary)
                 }
@@ -240,6 +251,14 @@ fun ServersScreen(
                     }
                     DropdownMenu(expanded = showTestMenu, onDismissRequest = { showTestMenu = false }) {
                         val guids = shown.map { it.guid }
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.hamin_best_connect_shown, guids.size)) },
+                            enabled = guids.isNotEmpty() && bestConnect?.running != true,
+                            onClick = {
+                                showTestMenu = false
+                                mainViewModel.connectBest(guids, preferFavorites = filter == ServerFilter.Favorites)
+                            }
+                        )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.hamin_test_real_shown, guids.size)) },
                             enabled = guids.isNotEmpty(),
@@ -304,6 +323,17 @@ fun ServersScreen(
                 },
                 onCopy = { mainViewModel.exportServers(catalog.entries.filter { it.guid in selection }.map { it.guid }) },
                 onDelete = { confirmDelete = selection.toList() },
+            )
+        }
+
+        bestConnect?.let { best ->
+            BestConnectCard(
+                state = best,
+                onCancel = { mainViewModel.cancelBestConnect() },
+                onDismiss = { mainViewModel.dismissBestConnect() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
             )
         }
 
@@ -675,7 +705,7 @@ private fun ServerCard(
                     lineHeight = 21.sp
                 )
                 val secondLine = listOfNotNull(
-                    entry.countryCode?.let { CountryResolver.displayName(it) },
+                    countryLabel(entry),
                     entry.subscriptionName.takeIf { it.isNotBlank() }
                 ).joinToString(" · ")
                 if (secondLine.isNotEmpty()) {
