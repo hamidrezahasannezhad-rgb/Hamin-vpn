@@ -26,7 +26,7 @@ class V3SecurityTest {
         assertFalse(blob.toString(Charsets.ISO_8859_1).contains("cloudflare"))
         val restored = EncryptedBackup.decrypt(blob, "correct horse".toCharArray())
         assertArrayEquals(plain, restored)
-        assertEquals(plain.size + 9 + 16 + 12 + 16, blob.size)
+        assertEquals(plain.size + EncryptedBackup.HEADER_BYTES + 16, blob.size)
     }
 
     @Test fun backupRejectsWrongPasswordAndTampering() {

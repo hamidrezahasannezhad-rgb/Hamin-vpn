@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.viewModels
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,6 +46,14 @@ import com.v2ray.ang.ui.mobile.compose.NavigationBarsSpacer
 import com.v2ray.ang.ui.mobile.compose.SelectListDialog
 import com.v2ray.ang.ui.mobile.compose.SettingsMenuItem
 import com.v2ray.ang.vm.BackupViewModel
+import com.v2ray.ang.hamin.v3.backup.PasswordStrength
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.layout.fillMaxWidth
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.io.File
@@ -53,6 +62,9 @@ enum class BackupLocation(@StringRes val labelRes: Int) {
     Local(R.string.backup_location_local),
     WebDav(R.string.backup_location_webdav)
 }
+
+/** HAMIN: where a backup that is waiting for the password choice goes. */
+enum class BackupTarget { Local, WebDav, Share }
 
 class BackupActivity : HelperBaseComponentActivity() {
 
@@ -89,13 +101,17 @@ class BackupActivity : HelperBaseComponentActivity() {
         BackupScreen(
             isLoadingState = viewModel.isLoading,
             webDavConfigState = viewModel.webDavConfig,
-            onBackupOptionSelected = { location ->
-                when (location) {
-                    BackupLocation.Local -> backupViaLocal()
-                    BackupLocation.WebDav -> viewModel.backupViaWebDav(cacheDir, getString(R.string.app_name))
+            onBackup = { target, password ->
+                // [password] is a fresh array owned from here on; the view model wipes it when done.
+                when (target) {
+                    BackupTarget.Local -> backupViaLocal(password)
+                    BackupTarget.WebDav -> viewModel.backupViaWebDav(cacheDir, getString(R.string.app_name), password)
+                    BackupTarget.Share -> viewModel.shareBackup(cacheDir, getString(R.string.app_name), password)
                 }
             },
-            onShareClick = { viewModel.shareBackup(cacheDir, getString(R.string.app_name)) },
+            encryptedRestoreState = viewModel.encryptedRestore,
+            onUnlockRestore = { password -> viewModel.unlockEncryptedRestore(cacheDir, password) },
+            onCancelUnlock = { viewModel.cancelEncryptedRestore() },
             onRestoreOptionSelected = { location ->
                 when (location) {
                     BackupLocation.Local -> restoreViaLocal()
@@ -116,7 +132,7 @@ class BackupActivity : HelperBaseComponentActivity() {
     private fun handleShareFile(filePath: String) {
         startActivity(
             Intent.createChooser(
-                Intent(Intent.ACTION_SEND).setType("application/zip")
+                Intent(Intent.ACTION_SEND).setType(if (filePath.endsWith(BackupViewModel.ENCRYPTED_EXTENSION)) "application/octet-stream" else "application/zip")
                     .setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     .putExtra(
                         Intent.EXTRA_STREAM,
@@ -131,13 +147,15 @@ class BackupActivity : HelperBaseComponentActivity() {
         )
     }
 
-    private fun backupViaLocal() {
+    private fun backupViaLocal(password: CharArray?) {
         val appName = getString(R.string.app_name)
-        val defaultFileName = viewModel.generateBackupFileName(appName)
+        val defaultFileName = viewModel.generateBackupFileName(appName, encrypted = password != null)
 
         launchCreateDocument(defaultFileName) { uri ->
             if (uri != null) {
-                viewModel.exportBackupToUri(cacheDir, appName, uri)
+                viewModel.exportBackupToUri(cacheDir, appName, uri, password)
+            } else {
+                password?.fill('\u0000')
             }
         }
     }
@@ -155,8 +173,10 @@ class BackupActivity : HelperBaseComponentActivity() {
 fun BackupScreen(
     isLoadingState: StateFlow<Boolean>,
     webDavConfigState: StateFlow<WebDavConfig?>,
-    onBackupOptionSelected: (BackupLocation) -> Unit,
-    onShareClick: () -> Unit,
+    onBackup: (BackupTarget, CharArray?) -> Unit,
+    encryptedRestoreState: StateFlow<BackupViewModel.EncryptedRestore?>,
+    onUnlockRestore: (CharArray) -> Unit,
+    onCancelUnlock: () -> Unit,
     onRestoreOptionSelected: (BackupLocation) -> Unit,
     restorePreviewState: StateFlow<BackupViewModel.RestorePreview?>,
     hasSafetyBackupState: StateFlow<Boolean>,
@@ -176,6 +196,8 @@ fun BackupScreen(
     var showRestoreDialog by remember { mutableStateOf(false) }
     var showCleanupDialog by remember { mutableStateOf(false) }
     var showWebDavDialog by remember { mutableStateOf(false) }
+    var protectTarget by remember { mutableStateOf<BackupTarget?>(null) }
+    val encryptedRestore by encryptedRestoreState.collectAsState()
 
     val webDavSummary = currentWebDavConfig?.baseUrl
 
@@ -203,7 +225,7 @@ fun BackupScreen(
             SettingsMenuItem(
                 icon = painterResource(R.drawable.ic_share_24dp),
                 title = stringResource(R.string.title_configuration_share),
-                onClick = onShareClick
+                onClick = { protectTarget = BackupTarget.Share }
             )
             SettingsMenuItem(
                 icon = painterResource(R.drawable.ic_restore_24dp),
@@ -248,7 +270,7 @@ fun BackupScreen(
             optionText = { stringResource(it.labelRes) },
             onSelected = { location ->
                 showBackupDialog = false
-                onBackupOptionSelected(location)
+                protectTarget = if (location == BackupLocation.Local) BackupTarget.Local else BackupTarget.WebDav
             },
             onDismiss = { showBackupDialog = false }
         )
@@ -263,6 +285,26 @@ fun BackupScreen(
                 onRestoreOptionSelected(location)
             },
             onDismiss = { showRestoreDialog = false }
+        )
+    }
+    protectTarget?.let { target ->
+        BackupPasswordDialog(
+            onEncrypt = { password ->
+                protectTarget = null
+                onBackup(target, password)
+            },
+            onPlain = {
+                protectTarget = null
+                onBackup(target, null)
+            },
+            onDismiss = { protectTarget = null },
+        )
+    }
+    encryptedRestore?.let { pending ->
+        UnlockBackupDialog(
+            wrongPassword = pending.wrongPassword,
+            onUnlock = onUnlockRestore,
+            onDismiss = onCancelUnlock,
         )
     }
     restorePreview?.let { preview ->
@@ -362,5 +404,141 @@ private fun WebDavInputDialog(
             )
         },
         onDismiss = onDismiss
+    )
+}
+
+/**
+ * HAMIN: password and confirmation for an encrypted backup, with a local strength hint and the "cannot be recovered"
+ * note. The text fields hold Strings (Compose state); the array handed out is a fresh copy the receiver wipes.
+ */
+@Composable
+private fun BackupPasswordDialog(
+    onEncrypt: (CharArray) -> Unit,
+    onPlain: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var password by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    val chars = password.toCharArray()
+    val strength = PasswordStrength.estimate(chars)
+    chars.fill('\u0000')
+    val matches = password == confirm
+    val canEncrypt = strength != PasswordStrength.Level.TooShort && matches
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.hamin_backup_protect_title)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.hamin_backup_protect_message), style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text(stringResource(R.string.hamin_backup_password)) },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = when (strength) {
+                        PasswordStrength.Level.TooShort -> stringResource(R.string.hamin_backup_strength_too_short, PasswordStrength.MIN_LENGTH)
+                        PasswordStrength.Level.Weak -> stringResource(R.string.hamin_backup_strength_weak)
+                        PasswordStrength.Level.Fair -> stringResource(R.string.hamin_backup_strength_fair)
+                        PasswordStrength.Level.Strong -> stringResource(R.string.hamin_backup_strength_strong)
+                    },
+                    color = when (strength) {
+                        PasswordStrength.Level.TooShort, PasswordStrength.Level.Weak -> MaterialTheme.colorScheme.error
+                        PasswordStrength.Level.Fair -> MaterialTheme.colorScheme.onSurfaceVariant
+                        PasswordStrength.Level.Strong -> MaterialTheme.colorScheme.primary
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = confirm,
+                    onValueChange = { confirm = it },
+                    label = { Text(stringResource(R.string.hamin_backup_password_confirm)) },
+                    singleLine = true,
+                    isError = confirm.isNotEmpty() && !matches,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (confirm.isNotEmpty() && !matches) {
+                    Text(
+                        stringResource(R.string.hamin_backup_password_mismatch),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = canEncrypt, onClick = {
+                val out = password.toCharArray()
+                password = ""
+                confirm = ""
+                onEncrypt(out)
+            }) { Text(stringResource(R.string.hamin_backup_encrypt)) }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = {
+                    password = ""
+                    confirm = ""
+                    onPlain()
+                }) { Text(stringResource(R.string.hamin_backup_no_password)) }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+            }
+        },
+    )
+}
+
+/** HAMIN: asks for the password of an encrypted backup; a wrong one shows a clear error and restores nothing. */
+@Composable
+private fun UnlockBackupDialog(
+    wrongPassword: Boolean,
+    onUnlock: (CharArray) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var password by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.hamin_backup_unlock_title)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.hamin_backup_unlock_message), style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text(stringResource(R.string.hamin_backup_password)) },
+                    singleLine = true,
+                    isError = wrongPassword,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (wrongPassword) {
+                    Text(
+                        stringResource(R.string.hamin_backup_wrong_password),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = password.isNotEmpty(), onClick = {
+                val out = password.toCharArray()
+                password = ""
+                onUnlock(out)
+            }) { Text(stringResource(R.string.hamin_backup_unlock)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }

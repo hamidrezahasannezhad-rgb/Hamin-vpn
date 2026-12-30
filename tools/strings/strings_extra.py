@@ -68,7 +68,7 @@ extra = {
 "hamin_backup_undo_title": ("Undo last restore", "بازگردانی آخرین بازیابی"),
 "hamin_backup_undo_desc": ("Put back the data saved automatically before the last restore", "بازگرداندن داده‌هایی که پیش از آخرین بازیابی خودکار ذخیره شد"),
 "hamin_backup_undo_confirm": ("Replace the current data with the copy saved before the last restore?", "داده‌های فعلی با نسخه ذخیره‌شده پیش از آخرین بازیابی جایگزین شود؟"),
-"hamin_backup_note": ("A backup contains your configs, subscription URLs and settings, unencrypted. Before every restore HAMIN saves the current data so it can be undone. Restoring replaces the current data (it does not merge).", "پشتیبان شامل کانفیگ‌ها، لینک‌های اشتراک و تنظیمات به‌صورت رمزنگاری‌نشده است. HAMIN پیش از هر بازیابی، داده‌های فعلی را ذخیره می‌کند تا قابل بازگشت باشد. بازیابی، داده‌های فعلی را جایگزین می‌کند (ادغام نمی‌کند)."),
+"hamin_backup_note": ("A backup contains your configs, subscription URLs and settings. Protect it with a password to encrypt it (AES-256-GCM); without a password it is a plain zip that anyone with the file can read (the WebDAV password is left out). Before every restore HAMIN saves the current data so it can be undone. Restoring replaces the current data (it does not merge).", "پشتیبان شامل کانفیگ‌ها، لینک‌های اشتراک و تنظیمات است. با تعیین رمز، پشتیبان رمزنگاری می‌شود (AES-256-GCM)؛ بدون رمز یک فایل zip ساده است که هر کس فایل را داشته باشد می‌تواند آن را بخواند (رمز WebDAV در آن ذخیره نمی‌شود). HAMIN پیش از هر بازیابی، داده‌های فعلی را ذخیره می‌کند تا قابل بازگشت باشد. بازیابی، داده‌های فعلی را جایگزین می‌کند (ادغام نمی‌کند)."),
 "hamin_backup_preview_title": ("Restore this backup?", "این پشتیبان بازیابی شود؟"),
 "hamin_backup_preview_message": ("Configs: %1$d\nSubscription entries: %2$d\nSettings included: %3$s\nData files: %4$s\n\nThe current data will be saved first, then replaced.", "کانفیگ‌ها: %1$d\nاشتراک‌ها: %2$d\nتنظیمات: %3$s\nفایل‌های داده: %4$s\n\nداده‌های فعلی ابتدا ذخیره و سپس جایگزین می‌شوند."),
 # Aurora design system: appearance settings
@@ -197,4 +197,21 @@ extra = {
 "hamin_best_err_attempts": ("%1$d best configs failed to connect or carry data.", "%1$d کانفیگ برتر وصل نشدند یا داده عبور ندادند."),
 # V3 UI completion: offline GeoIP country
 "hamin_country_by_ip": ("%1$s (by IP)", "%1$s (از روی IP)"),
+# V3 UI completion: encrypted backup
+"hamin_backup_protect_title": ("Protect this backup", "محافظت از این پشتیبان"),
+"hamin_backup_protect_message": ("Enter a password to encrypt the backup. A forgotten password cannot be recovered: the backup can then never be restored.", "برای رمزنگاری پشتیبان یک رمز وارد کنید. رمز فراموش‌شده قابل بازیابی نیست و پشتیبان دیگر بازیابی نخواهد شد."),
+"hamin_backup_password": ("Password", "رمز"),
+"hamin_backup_password_confirm": ("Repeat password", "تکرار رمز"),
+"hamin_backup_password_mismatch": ("The passwords do not match.", "رمزها یکسان نیستند."),
+"hamin_backup_strength_too_short": ("Too short: at least %1$d characters", "خیلی کوتاه: دست‌کم %1$d نویسه"),
+"hamin_backup_strength_weak": ("Strength: weak", "قدرت: ضعیف"),
+"hamin_backup_strength_fair": ("Strength: fair", "قدرت: متوسط"),
+"hamin_backup_strength_strong": ("Strength: strong", "قدرت: قوی"),
+"hamin_backup_encrypt": ("Encrypt", "رمزنگاری"),
+"hamin_backup_no_password": ("No password", "بدون رمز"),
+"hamin_backup_unlock_title": ("Encrypted backup", "پشتیبان رمزنگاری‌شده"),
+"hamin_backup_unlock_message": ("This backup is encrypted. Enter its password to read it. Nothing is restored before you confirm.", "این پشتیبان رمزنگاری شده است. برای خواندن آن رمزش را وارد کنید. پیش از تأیید شما چیزی بازیابی نمی‌شود."),
+"hamin_backup_unlock": ("Unlock", "باز کردن"),
+"hamin_backup_wrong_password": ("Wrong password, or the file is damaged. Nothing was restored.", "رمز اشتباه است یا فایل آسیب دیده است. چیزی بازیابی نشد."),
+"hamin_backup_encrypted_needs_phone": ("This backup is encrypted. Restore it from the phone screen (Backup & restore), where you can enter its password.", "این پشتیبان رمزنگاری شده است. آن را از صفحهٔ گوشی (پشتیبان‌گیری و بازیابی) بازیابی کنید تا بتوانید رمز را وارد کنید."),
 }

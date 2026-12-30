@@ -10,6 +10,9 @@ import com.v2ray.ang.dto.entities.WebDavConfig
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsChangeManager
 import com.v2ray.ang.handler.WebDavManager
+import com.v2ray.ang.hamin.v3.backup.BackupCryptoException
+import com.v2ray.ang.hamin.v3.backup.EncryptedBackup
+import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.ZipUtil
 import kotlinx.coroutines.CancellationException
@@ -73,17 +76,21 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
         }
     }
 
-    fun generateBackupFileName(appName: String): String {
+    fun generateBackupFileName(appName: String, encrypted: Boolean = false): String {
         val dateFormatted = SimpleDateFormat(
             "yyyy-MM-dd-HH-mm-ss",
-            Locale.getDefault()
+            Locale.US
         ).format(System.currentTimeMillis())
-        return "${appName}_${dateFormatted}.zip"
+        return "${appName}_${dateFormatted}" + if (encrypted) ENCRYPTED_EXTENSION else ".zip"
     }
 
-    fun shareBackup(cacheDir: File, appName: String) {
-        launchFileOperation("share backup") {
-            val archive = backupConfigurationToCache(cacheDir, appName, forShare = true) ?: return@launchFileOperation
+    /**
+     * Shares a backup. HAMIN: with [password] the file is an encrypted backup (see [EncryptedBackup]); without, the
+     * plain PattNG-compatible zip, which leaves out the WebDAV password. [password] is wiped when done.
+     */
+    fun shareBackup(cacheDir: File, appName: String, password: CharArray? = null) {
+        launchFileOperation("share backup", password) {
+            val archive = backupConfigurationToCache(cacheDir, appName, forShare = true, password = password) ?: return@launchFileOperation
             try {
                 _viewModelEvent.send(BackupViewModelEvent.ShareFile(archive.absolutePath))
             } catch (e: CancellationException) {
@@ -93,13 +100,16 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
         }
     }
 
-    fun exportBackupToUri(cacheDir: File, appName: String, targetUri: Uri) {
-        if (isLoading.value) return
+    fun exportBackupToUri(cacheDir: File, appName: String, targetUri: Uri, password: CharArray? = null) {
+        if (isLoading.value) {
+            password?.fill('\u0000')
+            return
+        }
         launchLoading {
             withContext(Dispatchers.IO) {
                 var cacheFile: File? = null
                 try {
-                    cacheFile = backupConfigurationToCache(cacheDir, appName) ?: return@withContext
+                    cacheFile = backupConfigurationToCache(cacheDir, appName, password = password) ?: return@withContext
                     app.contentResolver.openOutputStream(targetUri)?.use { output ->
                         cacheFile.inputStream().use { input ->
                             input.copyTo(output)
@@ -113,6 +123,7 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
                     LogUtil.e(AppConfig.TAG, "Failed to copy backup to Uri", e)
                     toastError(R.string.toast_failure)
                 } finally {
+                    password?.fill('\u0000')
                     cacheFile?.delete()
                 }
             }
@@ -132,6 +143,10 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
                         }
                     } ?: throw IOException("Unable to open input stream for Uri: $uri")
 
+                    if (isEncryptedFile(tempFile)) {
+                        toastError(R.string.hamin_backup_encrypted_needs_phone)
+                        return@withContext
+                    }
                     val success = performRestore(cacheDir, tempFile)
                     if (success) {
                         toastSuccess(R.string.toast_success)
@@ -151,15 +166,17 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
         }
     }
 
-    fun backupViaWebDav(cacheDir: File, appName: String) {
+    /** Uploads a backup to WebDAV; with [password] the uploaded file is the encrypted backup. */
+    fun backupViaWebDav(cacheDir: File, appName: String, password: CharArray? = null) {
         val config = _webDavConfig.value
         if (config == null || (config.baseUrl.isEmpty())) {
+            password?.fill('\u0000')
             toastError(R.string.title_webdav_config_setting_unknown)
             return
         }
 
-        launchFileOperation("upload WebDAV backup") {
-            val archive = backupConfigurationToCache(cacheDir, appName) ?: return@launchFileOperation
+        launchFileOperation("upload WebDAV backup", password) {
+            val archive = backupConfigurationToCache(cacheDir, appName, password = password) ?: return@launchFileOperation
             try {
                 WebDavManager.init(config)
                 if (WebDavManager.uploadFile(archive, AppConfig.WEBDAV_BACKUP_FILE_NAME)) {
@@ -185,6 +202,10 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
             try {
                 WebDavManager.init(config)
                 val ok = WebDavManager.downloadFile(AppConfig.WEBDAV_BACKUP_FILE_NAME, target)
+                if (ok && isEncryptedFile(target)) {
+                    toastError(R.string.hamin_backup_encrypted_needs_phone)
+                    return@launchFileOperation
+                }
                 if (ok && performRestore(cacheDir, target)) {
                     toastSuccess(R.string.toast_success)
                     _viewModelEvent.send(BackupViewModelEvent.RestoreSuccess)
@@ -254,7 +275,52 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
         }
     }
 
+    /** HAMIN: an encrypted backup waiting for its password before it can be read or previewed. */
+    data class EncryptedRestore(val path: String, val wrongPassword: Boolean = false)
+
+    private val _encryptedRestore = MutableStateFlow<EncryptedRestore?>(null)
+    val encryptedRestore: StateFlow<EncryptedRestore?> = _encryptedRestore.asStateFlow()
+
+    /**
+     * Decrypts the pending encrypted backup with [password] (wiped when done) into a plain zip in [cacheDir], then
+     * shows the usual preview. A wrong password or a damaged file restores nothing and asks again.
+     */
+    fun unlockEncryptedRestore(cacheDir: File, password: CharArray) {
+        val pending = _encryptedRestore.value
+        if (pending == null) {
+            password.fill('\u0000')
+            return
+        }
+        launchFileOperation("decrypt backup", password) {
+            val encrypted = File(pending.path)
+            val plain = try {
+                EncryptedBackup.decrypt(encrypted.readBytes(), password)
+            } catch (e: BackupCryptoException) {
+                _encryptedRestore.value = pending.copy(wrongPassword = true)
+                return@launchFileOperation
+            }
+            val zip = File(cacheDir, "restore_preview_${System.currentTimeMillis()}.zip")
+            try {
+                zip.writeBytes(plain)
+            } finally {
+                plain.fill(0)
+            }
+            encrypted.delete()
+            _encryptedRestore.value = null
+            showPreview(cacheDir, zip)
+        }
+    }
+
+    fun cancelEncryptedRestore() {
+        _encryptedRestore.value?.let { File(it.path).delete() }
+        _encryptedRestore.value = null
+    }
+
     private suspend fun showPreview(cacheDir: File, zip: File) {
+        if (isEncryptedFile(zip)) {
+            _encryptedRestore.value = EncryptedRestore(zip.absolutePath)
+            return
+        }
         val preview = inspectBackup(cacheDir, zip)
         if (preview == null) {
             zip.delete()
@@ -366,8 +432,12 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
         }
     }
 
-    private fun launchFileOperation(operation: String, block: suspend () -> Unit) {
-        if (isLoading.value) return
+    /** Runs [block] on IO behind the loading state; [secret], when given, is wiped afterwards whatever happens. */
+    private fun launchFileOperation(operation: String, secret: CharArray? = null, block: suspend () -> Unit) {
+        if (isLoading.value) {
+            secret?.fill('\u0000')
+            return
+        }
         launchLoading {
             try {
                 withContext(Dispatchers.IO) { block() }
@@ -376,27 +446,93 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
             } catch (e: Exception) {
                 LogUtil.e(AppConfig.TAG, "Failed to $operation", e)
                 toastError(R.string.toast_failure)
+            } finally {
+                secret?.fill('\u0000')
             }
         }
     }
 
-    private fun backupConfigurationToCache(cacheDir: File, appName: String, forShare: Boolean = false): File? {
+    /**
+     * Writes a backup into [cacheDir]: the MMKV snapshot zipped (PattNG / v2rayNG layout), then, with [password],
+     * encrypted. A plain backup leaves out the WebDAV password (it stays on this device); an encrypted one keeps it.
+     */
+    private fun backupConfigurationToCache(
+        cacheDir: File,
+        appName: String,
+        forShare: Boolean = false,
+        password: CharArray? = null,
+    ): File? {
         val snapshot = File(cacheDir, "backup_${System.nanoTime()}")
+        var zip: File? = null
         try {
             if (MMKV.backupAllToDirectory(snapshot.absolutePath) > 0) {
-                val archive = if (forShare) {
+                if (password == null) stripWebDavPassword(snapshot)
+                val zipFile = if (forShare && password == null) {
                     File(cacheDir, generateBackupFileName(appName))
                 } else {
                     File.createTempFile(appName, ".zip", cacheDir)
                 }
-                if (ZipUtil.zipFromFolder(snapshot.absolutePath, archive.absolutePath)) return archive
-                archive.delete()
+                zip = zipFile
+                if (ZipUtil.zipFromFolder(snapshot.absolutePath, zipFile.absolutePath)) {
+                    if (password == null) {
+                        zip = null // handed to the caller, not deleted below
+                        return zipFile
+                    }
+                    val plain = zipFile.readBytes()
+                    val blob = try {
+                        EncryptedBackup.encrypt(plain, password)
+                    } finally {
+                        plain.fill(0)
+                    }
+                    val target = if (forShare) {
+                        File(cacheDir, generateBackupFileName(appName, encrypted = true))
+                    } else {
+                        File.createTempFile(appName, ENCRYPTED_EXTENSION, cacheDir)
+                    }
+                    target.writeBytes(blob)
+                    return target
+                }
             }
             toastError(R.string.toast_failure)
             return null
         } finally {
+            zip?.delete()
             snapshot.deleteRecursively()
         }
+    }
+
+    /** Removes the WebDAV password from the MAIN store of an MMKV snapshot (not from the live data). */
+    private fun stripWebDavPassword(snapshotDir: File) {
+        try {
+            val root = snapshotDir.walkTopDown().firstOrNull { it.isFile && it.name == "MAIN" }?.parentFile ?: return
+            val kv = MMKV.mmkvWithID("MAIN", MMKV.SINGLE_PROCESS_MODE, null, root.absolutePath) ?: return
+            try {
+                val json = kv.decodeString(KEY_WEBDAV_CONFIG) ?: return
+                val config = JsonUtil.fromJsonSafe(json, WebDavConfig::class.java) ?: return
+                if (config.password.isNullOrEmpty()) return
+                kv.encode(KEY_WEBDAV_CONFIG, JsonUtil.toJson(config.copy(password = null)))
+                kv.sync()
+            } finally {
+                kv.close()
+            }
+        } catch (e: Exception) {
+            LogUtil.e(AppConfig.TAG, "HAMIN: could not strip the WebDAV password from a plain backup", e)
+        }
+    }
+
+    private fun isEncryptedFile(file: File): Boolean = try {
+        file.inputStream().use { input ->
+            val head = ByteArray(EncryptedBackup.HEADER_BYTES + 1)
+            var read = 0
+            while (read < head.size) {
+                val r = input.read(head, read, head.size - read)
+                if (r < 0) break
+                read += r
+            }
+            EncryptedBackup.isEncryptedHeader(head, read)
+        }
+    } catch (e: Exception) {
+        false
     }
 
     private suspend fun performRestore(cacheDir: File, zipFile: File): Boolean =
@@ -407,8 +543,16 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
                     return@withContext false
                 }
 
+                // A plain backup carries no WebDAV password: keep this device's one for the same server and user.
+                val before = MmkvManager.decodeWebDavConfig()
                 if (MMKV.restoreAllFromDirectory(backupDir.absolutePath) <= 0) {
                     return@withContext false
+                }
+                val restored = MmkvManager.decodeWebDavConfig()
+                if (before != null && !before.password.isNullOrEmpty() && restored != null &&
+                    restored.password.isNullOrEmpty() && restored.baseUrl == before.baseUrl && restored.username == before.username
+                ) {
+                    MmkvManager.encodeWebDavConfig(restored.copy(password = before.password))
                 }
 
                 _webDavConfig.value = MmkvManager.decodeWebDavConfig()
@@ -423,6 +567,8 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
     companion object {
         private const val SAFETY_DIR = "hamin_safety_backups"
         private const val SAFETY_KEEP = 2
+        const val ENCRYPTED_EXTENSION = ".hbk"
+        private const val KEY_WEBDAV_CONFIG = "WEBDAV_CONFIG" // MmkvManager's key in MAIN
 
         /** MMKV ids the app (and PattNG / v2rayNG, which share this storage layout) writes, see MmkvManager. */
         private val KNOWN_MMKV_IDS = setOf("MAIN", "PROFILE_FULL_CONFIG", "SERVER_RAW", "SERVER_AFF", "SUB", "ASSET", "SETTING")
