@@ -53,9 +53,12 @@ class QSTileService : TileService() {
         } else {
             setState(Tile.STATE_INACTIVE)
         }
-        mMsgReceive = ReceiveMessageHandler(this)
+        // A second onStartListening() without onStopListening() must not leave the first receiver registered.
+        unregisterMessageReceiver()
+        val receiver = ReceiveMessageHandler(this)
         val mFilter = IntentFilter(AppConfig.BROADCAST_ACTION_ACTIVITY)
-        ContextCompat.registerReceiver(applicationContext, mMsgReceive, mFilter, Utils.receiverFlags())
+        ContextCompat.registerReceiver(applicationContext, receiver, mFilter, Utils.receiverFlags())
+        mMsgReceive = receiver
         MessageHelper.sendMsg2Service(this, AppConfig.MSG_REGISTER_CLIENT, "")
     }
 
@@ -65,13 +68,17 @@ class QSTileService : TileService() {
     override fun onStopListening() {
         super.onStopListening()
 
+        unregisterMessageReceiver()
+    }
+
+    private fun unregisterMessageReceiver() {
+        val receiver = mMsgReceive ?: return
+        mMsgReceive = null
         try {
-            applicationContext.unregisterReceiver(mMsgReceive)
-            mMsgReceive = null
+            applicationContext.unregisterReceiver(receiver)
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to unregister receiver", e)
         }
-
     }
 
     /**

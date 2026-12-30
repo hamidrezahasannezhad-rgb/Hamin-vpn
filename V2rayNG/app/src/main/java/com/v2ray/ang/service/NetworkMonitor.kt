@@ -85,6 +85,11 @@ class NetworkMonitor(
         }
 
         override fun onLost(network: Network) {
+            // A make-before-break handover reports the new network before the old one is lost. Clearing the
+            // underlying networks for the old network would drop the tunnel's network while the new one is up.
+            val isCurrent = synchronized(lock) { upstream == network }
+            if (!isCurrent) return
+            synchronized(lock) { upstream = null }
             onUnderlyingNetworksChanged(null)
         }
     }
