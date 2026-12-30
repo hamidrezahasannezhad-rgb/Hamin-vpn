@@ -146,9 +146,17 @@ object NotificationManager {
      * notification, and it is cancelled by its id.
      */
     fun cancelNotification() {
-        val service = getService() ?: return
+        // Stop the speed poll first, even when the service reference is gone: a 3 s stats loop must not outlive
+        // the service that owns it.
         speedNotificationJob?.cancel()
         speedNotificationJob = null
+        val service = getService() ?: run {
+            mBuilder = null
+            statusLine = null
+            lastContentText = null
+            mNotificationManager = null
+            return
+        }
         service.stopForeground(Service.STOP_FOREGROUND_REMOVE)
         getNotificationManager()?.cancel(NOTIFICATION_ID)
 
