@@ -53,7 +53,6 @@
     <string name="hamin_ai_stability">پایداری</string>
     <string name="hamin_ai_subtitle">بهینه‌سازی و جایگزینی خودکار</string>
     <string name="hamin_ai_throughput">توان عبور</string>
-    <string name="hamin_ai_title">HAMIN AI</string>
     <string name="hamin_ai_undo">بازگردانی</string>
     <string name="hamin_all_subscriptions">همه</string>
     <string name="hamin_back">بازگشت</string>
@@ -164,9 +163,7 @@
     <string name="hamin_lab_subtitle">هر بار یک تغییر روی اتصال واقعی شما؛ هر تغییر پس از اندازه‌گیری برگردانده می‌شود.</string>
     <string name="hamin_lab_success">%1$d/%2$d موفق</string>
     <string name="hamin_lab_title">آزمایشگاه شبکه</string>
-    <string name="hamin_lab_var_dns">DNS</string>
     <string name="hamin_lab_var_ip">نسخهٔ IP</string>
-    <string name="hamin_lab_var_mux">Mux</string>
     <string name="hamin_lab_var_profile">سرور</string>
     <string name="hamin_lab_variable">چه چیزی آزمایش شود</string>
     <string name="hamin_licenses_libraries">مجوز کتابخانه‌های اندروید</string>
@@ -236,7 +233,6 @@
     <string name="hamin_stats_time">زمان اتصال</string>
     <string name="hamin_stats_title">آمار</string>
     <string name="hamin_stats_up">ارسال</string>
-    <string name="hamin_stats_up_down">↑ %1$s · ↓ %2$s</string>
     <string name="hamin_sub_add">افزودن اشتراک</string>
     <string name="hamin_sub_available">سالم %1$d</string>
     <string name="hamin_sub_delete_message">«%1$s» و کانفیگ‌های آن حذف می‌شود.</string>
@@ -268,7 +264,6 @@
     <string name="hamin_test_kind_real">تأخیر واقعی</string>
     <string name="hamin_test_kind_tcp">پینگ TCP</string>
     <string name="hamin_test_menu">تست</string>
-    <string name="hamin_test_progress">%1$d / %2$d</string>
     <string name="hamin_test_real_one">تست تأخیر واقعی</string>
     <string name="hamin_test_real_selected">تست تأخیر واقعی</string>
     <string name="hamin_test_real_shown">تست تأخیر واقعی — نمایش‌داده‌شده‌ها (%1$d)</string>

@@ -10,5 +10,8 @@
 python3 tools/strings/genstrings.py
 ```
 
+Keys in `UNTRANSLATABLE` (genstrings.py: brand, protocol names, pure formats; en must equal fa) are written once
+with `translatable="false"` and not into values-fa.
+
 Rules: add every key in both languages; the app name stays English "HAMIN" in Persian too; run the generator and commit
 the scripts and both XML files together.

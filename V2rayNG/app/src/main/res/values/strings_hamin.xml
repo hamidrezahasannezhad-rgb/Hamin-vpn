@@ -53,7 +53,7 @@
     <string name="hamin_ai_stability">Stability</string>
     <string name="hamin_ai_subtitle">Automatic optimization and failover</string>
     <string name="hamin_ai_throughput">Throughput</string>
-    <string name="hamin_ai_title">HAMIN AI</string>
+    <string name="hamin_ai_title" translatable="false">HAMIN AI</string>
     <string name="hamin_ai_undo">Undo</string>
     <string name="hamin_all_subscriptions">All</string>
     <string name="hamin_back">Back</string>
@@ -164,9 +164,9 @@
     <string name="hamin_lab_subtitle">One change at a time on your real connection; each change is restored after it is measured.</string>
     <string name="hamin_lab_success">%1$d/%2$d ok</string>
     <string name="hamin_lab_title">Network Lab</string>
-    <string name="hamin_lab_var_dns">DNS</string>
+    <string name="hamin_lab_var_dns" translatable="false">DNS</string>
     <string name="hamin_lab_var_ip">IP version</string>
-    <string name="hamin_lab_var_mux">Mux</string>
+    <string name="hamin_lab_var_mux" translatable="false">Mux</string>
     <string name="hamin_lab_var_profile">Server</string>
     <string name="hamin_lab_variable">What to test</string>
     <string name="hamin_licenses_libraries">Android library licenses</string>
@@ -236,7 +236,7 @@
     <string name="hamin_stats_time">Connected time</string>
     <string name="hamin_stats_title">Statistics</string>
     <string name="hamin_stats_up">Uploaded</string>
-    <string name="hamin_stats_up_down">↑ %1$s · ↓ %2$s</string>
+    <string name="hamin_stats_up_down" translatable="false">↑ %1$s · ↓ %2$s</string>
     <string name="hamin_sub_add">Add subscription</string>
     <string name="hamin_sub_available">OK %1$d</string>
     <string name="hamin_sub_delete_message">\"%1$s\" and its configs will be deleted.</string>
@@ -268,7 +268,7 @@
     <string name="hamin_test_kind_real">Real delay</string>
     <string name="hamin_test_kind_tcp">TCP ping</string>
     <string name="hamin_test_menu">Test</string>
-    <string name="hamin_test_progress">%1$d / %2$d</string>
+    <string name="hamin_test_progress" translatable="false">%1$d / %2$d</string>
     <string name="hamin_test_real_one">Real delay test</string>
     <string name="hamin_test_real_selected">Real delay test</string>
     <string name="hamin_test_real_shown">Real delay test — shown (%1$d)</string>
