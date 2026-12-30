@@ -2,12 +2,18 @@
 # Job 1 builds libv2ray.aar from pinned source (patched Xray). Job 2 builds PattNG APKs with THAT AAR,
 # runs the unit tests against it, signs and records checksums.
 # Signing (input "signing"):
-#   release (default) = the permanent HAMIN release key from the HAMIN_KEYSTORE_B64 / HAMIN_KEYSTORE_PASSWORD /
-#     HAMIN_KEY_ALIAS / HAMIN_KEY_PASSWORD secrets. The run FAILS if any secret is missing (no fallback) or if the
-#     signed APK's certificate SHA-256 is not the documented HAMIN release fingerprint (BUILD_INSTRUCTIONS.md).
-#   test = an ephemeral throw-away key generated inside the run; APKs and artifact are named TEST and cannot
-#     update a release install.
-# Nothing is published: no release, no GPG signing, artifacts stay inside this private repo.
+#   test (default) = an ephemeral throw-away key generated inside the run; every APK file and the artifact are
+#     named TEST and cannot update a release install. Test runs never receive the release secrets: no step that
+#     runs in test mode references them.
+#   release (only when chosen explicitly) = the permanent HAMIN release key from the HAMIN_KEYSTORE_B64 /
+#     HAMIN_KEYSTORE_PASSWORD / HAMIN_KEY_ALIAS / HAMIN_KEY_PASSWORD secrets, exposed ONLY to the two
+#     release-only steps that decode the key and run the signed assemble (unit tests run before, without them).
+#     The run FAILS if any secret is missing (no fallback) or if the signed APK's certificate SHA-256 is not the
+#     documented HAMIN release fingerprint (BUILD_INSTRUCTIONS.md).
+# The repository is PUBLIC: an artifact of a public repo can be downloaded by any signed-in GitHub user. A
+# release-signed run therefore uploads only SHA256SUMS and BUILD_MANIFEST.txt unless upload_release_apks is set
+# explicitly. Proposed hardening (protected Environment, not configured yet): docs/hamin/CI_SIGNING_ENVIRONMENT.md.
+# Nothing is published: no release, no GPG signing.
 name: HAMIN baseline build
 
 on:
@@ -20,14 +26,20 @@ on:
         type: choice
         options: [strict, bootstrap]
       signing:
-        description: "release = permanent HAMIN key from secrets (fails if missing); test = throw-away key, APKs named TEST"
+        description: "test = throw-away key, APKs named TEST (default); release = permanent HAMIN key from secrets (explicit only, fails if missing)"
         required: true
-        default: release
+        default: test
         type: choice
-        options: [release, test]
+        options: [test, release]
+      upload_release_apks:
+        description: "release only: also upload the release-signed APKs as an artifact (public repo: any signed-in GitHub user can download it)"
+        required: false
+        default: false
+        type: boolean
 
+# Read-only by default; only the bootstrap job, which commits verification metadata, gets write access.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: hamin-build
@@ -227,9 +239,25 @@ jobs:
       - name: Install JDK 21 (exact, hash-checked)
         run: bash ci/install-jdk.sh
 
-      - name: Signing key (release = permanent HAMIN key from secrets, required; test = throw-away key)
+      - name: Signing key, test mode (throw-away key; no secrets in this step)
+        if: inputs.signing != 'release'
+        run: |
+          set -euo pipefail
+          umask 077
+          ks="$RUNNER_TEMP/signing.p12"
+          pw=$(openssl rand -hex 24)
+          echo "::add-mask::$pw"
+          printf '%s' "$pw" > "$RUNNER_TEMP/test-signing.pass"
+          keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$ks" \
+            -alias hamintest -keyalg RSA -keysize 3072 -validity 30 \
+            -dname "CN=HAMIN TEST ONLY" -storepass "$pw" -keypass "$pw" >/dev/null 2>&1
+          chmod 600 "$ks" "$RUNNER_TEMP/test-signing.pass"
+          { echo "KS_FILE=$ks"; echo "SIGNING_KIND=test"; } >> "$GITHUB_ENV"
+          echo "::warning::signing=test: ephemeral TEST key; APKs are named TEST and cannot update a release install."
+
+      - name: Signing key, release mode (permanent HAMIN key from secrets, required)
+        if: inputs.signing == 'release'
         env:
-          SIGNING_MODE: ${{ inputs.signing }}
           HAMIN_KEYSTORE_B64: ${{ secrets.HAMIN_KEYSTORE_B64 }}
           HAMIN_KEYSTORE_PASSWORD: ${{ secrets.HAMIN_KEYSTORE_PASSWORD }}
           HAMIN_KEY_ALIAS: ${{ secrets.HAMIN_KEY_ALIAS }}
@@ -238,42 +266,26 @@ jobs:
           set -euo pipefail
           umask 077
           ks="$RUNNER_TEMP/signing.p12"
-          case "$SIGNING_MODE" in
-            release)
-              missing=""
-              [ -n "${HAMIN_KEYSTORE_B64:-}" ] || missing="$missing HAMIN_KEYSTORE_B64"
-              [ -n "${HAMIN_KEYSTORE_PASSWORD:-}" ] || missing="$missing HAMIN_KEYSTORE_PASSWORD"
-              [ -n "${HAMIN_KEY_ALIAS:-}" ] || missing="$missing HAMIN_KEY_ALIAS"
-              [ -n "${HAMIN_KEY_PASSWORD:-}" ] || missing="$missing HAMIN_KEY_PASSWORD"
-              if [ -n "$missing" ]; then
-                echo "::error::Release signing requires the repo secrets:$missing. No fallback key is used for release builds; add the secrets or run with signing=test."
-                exit 1
-              fi
-              printf '%s' "$HAMIN_KEYSTORE_B64" | base64 -d > "$ks"
-              chmod 600 "$ks"
-              # Key check before the long build: the alias must exist and its certificate must be the HAMIN release cert.
-              got=$(keytool -list -v -storetype PKCS12 -keystore "$ks" -storepass:env HAMIN_KEYSTORE_PASSWORD -alias "$HAMIN_KEY_ALIAS" \
-                | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -1)
-              if [ "$got" != "$HAMIN_RELEASE_CERT_SHA256" ]; then
-                echo "::error::The keystore in HAMIN_KEYSTORE_B64 is not the HAMIN release key (certificate SHA-256 $got)."
-                exit 1
-              fi
-              echo "Release key certificate SHA-256: $got"
-              { echo "KS_FILE=$ks"; echo "SIGNING_KIND=release"; } >> "$GITHUB_ENV"
-              ;;
-            test)
-              pw=$(openssl rand -hex 24)
-              echo "::add-mask::$pw"
-              printf '%s' "$pw" > "$RUNNER_TEMP/test-signing.pass"
-              keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$ks" \
-                -alias hamintest -keyalg RSA -keysize 3072 -validity 30 \
-                -dname "CN=HAMIN TEST ONLY" -storepass "$pw" -keypass "$pw" >/dev/null 2>&1
-              chmod 600 "$ks" "$RUNNER_TEMP/test-signing.pass"
-              { echo "KS_FILE=$ks"; echo "SIGNING_KIND=test"; } >> "$GITHUB_ENV"
-              echo "::warning::signing=test: ephemeral TEST key; APKs are named TEST and cannot update a release install."
-              ;;
-            *) echo "::error::unknown signing mode $SIGNING_MODE"; exit 1 ;;
-          esac
+          missing=""
+          [ -n "${HAMIN_KEYSTORE_B64:-}" ] || missing="$missing HAMIN_KEYSTORE_B64"
+          [ -n "${HAMIN_KEYSTORE_PASSWORD:-}" ] || missing="$missing HAMIN_KEYSTORE_PASSWORD"
+          [ -n "${HAMIN_KEY_ALIAS:-}" ] || missing="$missing HAMIN_KEY_ALIAS"
+          [ -n "${HAMIN_KEY_PASSWORD:-}" ] || missing="$missing HAMIN_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::Release signing requires the repo secrets:$missing. No fallback key is used for release builds; add the secrets or run with signing=test."
+            exit 1
+          fi
+          printf '%s' "$HAMIN_KEYSTORE_B64" | base64 -d > "$ks"
+          chmod 600 "$ks"
+          # Key check before the long build: the alias must exist and its certificate must be the HAMIN release cert.
+          got=$(keytool -list -v -storetype PKCS12 -keystore "$ks" -storepass:env HAMIN_KEYSTORE_PASSWORD -alias "$HAMIN_KEY_ALIAS" \
+            | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -1)
+          if [ "$got" != "$HAMIN_RELEASE_CERT_SHA256" ]; then
+            echo "::error::The keystore in HAMIN_KEYSTORE_B64 is not the HAMIN release key (certificate SHA-256 $got)."
+            exit 1
+          fi
+          echo "Release key certificate SHA-256: $got"
+          { echo "KS_FILE=$ks"; echo "SIGNING_KIND=release"; } >> "$GITHUB_ENV"
 
       - name: Free disk space before Gradle (native builds are already staged)
         run: |
@@ -286,8 +298,35 @@ jobs:
           du -sh ./* 2>/dev/null | sort -h | tail -10 || true
           df -h /
 
-      - name: Unit tests + build (strict dependency verification)
+      - name: Unit tests and licence report (strict dependency verification; no signing secrets)
         if: inputs.gradle_mode == 'strict'
+        working-directory: V2rayNG
+        run: |
+          set -euo pipefail
+          test -f gradle/verification-metadata.xml || { echo "::error::gradle/verification-metadata.xml missing; run bootstrap first"; exit 1; }
+          echo "sdk.dir=${ANDROID_HOME}" > local.properties
+          chmod 755 gradlew
+          ./gradlew --no-daemon --dependency-verification strict :app:testPlaystoreDebugUnitTest :app:testFdroidDebugUnitTest
+          ./gradlew --no-daemon --dependency-verification strict licenseFdroidReleaseReport
+
+      - name: Build APKs, test key (no signing secrets)
+        if: inputs.gradle_mode == 'strict' && inputs.signing != 'release'
+        working-directory: V2rayNG
+        run: |
+          set -euo pipefail
+          [ "$SIGNING_KIND" = test ] || { echo "::error::test build without the test key"; exit 1; }
+          source ../ci/pins.env
+          ks_pass="$(cat "$RUNNER_TEMP/test-signing.pass")"
+          ./gradlew --no-daemon --dependency-verification strict assembleRelease \
+            -PNDK_VERSION="$NDK_APP" \
+            -PhaminBuildNumber="$GITHUB_RUN_NUMBER" \
+            -Pandroid.injected.signing.store.file="$KS_FILE" \
+            -Pandroid.injected.signing.store.password="$ks_pass" \
+            -Pandroid.injected.signing.key.alias=hamintest \
+            -Pandroid.injected.signing.key.password="$ks_pass"
+
+      - name: Build APKs, release key (release mode only; the only Gradle step with signing secrets)
+        if: inputs.gradle_mode == 'strict' && inputs.signing == 'release'
         working-directory: V2rayNG
         env:
           HAMIN_KEYSTORE_PASSWORD: ${{ secrets.HAMIN_KEYSTORE_PASSWORD }}
@@ -295,24 +334,15 @@ jobs:
           HAMIN_KEY_PASSWORD: ${{ secrets.HAMIN_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          test -f gradle/verification-metadata.xml || { echo "::error::gradle/verification-metadata.xml missing; run bootstrap first"; exit 1; }
-          echo "sdk.dir=${ANDROID_HOME}" > local.properties
-          chmod 755 gradlew
+          [ "$SIGNING_KIND" = release ] || { echo "::error::release build without the release key"; exit 1; }
           source ../ci/pins.env
-          ./gradlew --no-daemon --dependency-verification strict :app:testPlaystoreDebugUnitTest :app:testFdroidDebugUnitTest
-          ./gradlew --no-daemon --dependency-verification strict licenseFdroidReleaseReport
-          if [ "$SIGNING_KIND" = release ]; then
-            ks_pass="$HAMIN_KEYSTORE_PASSWORD"; ks_alias="$HAMIN_KEY_ALIAS"; key_pass="$HAMIN_KEY_PASSWORD"
-          else
-            ks_pass="$(cat "$RUNNER_TEMP/test-signing.pass")"; ks_alias=hamintest; key_pass="$ks_pass"
-          fi
           ./gradlew --no-daemon --dependency-verification strict assembleRelease \
             -PNDK_VERSION="$NDK_APP" \
             -PhaminBuildNumber="$GITHUB_RUN_NUMBER" \
             -Pandroid.injected.signing.store.file="$KS_FILE" \
-            -Pandroid.injected.signing.store.password="$ks_pass" \
-            -Pandroid.injected.signing.key.alias="$ks_alias" \
-            -Pandroid.injected.signing.key.password="$key_pass"
+            -Pandroid.injected.signing.store.password="$HAMIN_KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$HAMIN_KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$HAMIN_KEY_PASSWORD"
 
       - name: Check native libraries, ABIs, and that the APK carries the source-built Xray
         if: inputs.gradle_mode == 'strict'
@@ -383,8 +413,12 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/out"; mkdir -p "$out"
           cp V2rayNG/app/build/outputs/apk/*/release/*.apk "$out/"
+          # Every APK of a run that is not release-signed is named -TEST; a release run carries no TEST name.
           if [ "${SIGNING_KIND:-test}" != release ]; then
-            for f in "$out"/*.apk; do mv "$f" "${f%.apk}-TEST.apk"; done
+            for f in "$out"/*.apk; do case "$f" in *-TEST.apk) ;; *) mv "$f" "${f%.apk}-TEST.apk" ;; esac; done
+            for f in "$out"/*.apk; do case "$f" in *-TEST.apk) ;; *) echo "::error::$(basename "$f") lacks -TEST"; exit 1 ;; esac; done
+          else
+            for f in "$out"/*.apk; do case "$(basename "$f")" in *TEST*) echo "::error::release APK named TEST: $f"; exit 1 ;; esac; done
           fi
           (cd "$out" && sha256sum *.apk > SHA256SUMS)
           {
@@ -401,11 +435,37 @@ jobs:
           } > "$out/BUILD_MANIFEST.txt"
           cat "$out/SHA256SUMS" "$out/BUILD_MANIFEST.txt"
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: inputs.gradle_mode == 'strict'
+      - name: Upload test-signed APKs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: inputs.gradle_mode == 'strict' && inputs.signing != 'release'
         with:
-          name: ${{ inputs.signing == 'test' && 'hamin-TEST-apks' || 'hamin-baseline-apks' }}
+          name: hamin-TEST-apks
           retention-days: 14
+          if-no-files-found: error
+          path: ${{ runner.temp }}/out/
+
+      # Public repo: release-signed APKs are NOT uploaded unless upload_release_apks is set explicitly.
+      - name: Upload release checksums and build manifest (no APKs)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: inputs.gradle_mode == 'strict' && inputs.signing == 'release' && !inputs.upload_release_apks
+        with:
+          name: hamin-release-checksums
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/out/SHA256SUMS
+            ${{ runner.temp }}/out/BUILD_MANIFEST.txt
+
+      - name: Warn before uploading release-signed APKs to a public repo
+        if: inputs.gradle_mode == 'strict' && inputs.signing == 'release' && inputs.upload_release_apks
+        run: echo "::warning::upload_release_apks=true - the release-signed APKs become downloadable by any signed-in GitHub user while the artifact is kept."
+
+      - name: Upload release-signed APKs (explicit opt-in only)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: inputs.gradle_mode == 'strict' && inputs.signing == 'release' && inputs.upload_release_apks
+        with:
+          name: hamin-release-apks
+          retention-days: 3
           if-no-files-found: error
           path: ${{ runner.temp }}/out/
 
@@ -413,6 +473,8 @@ jobs:
     name: Gradle dependency-verification bootstrap (metadata only, no APK)
     if: inputs.gradle_mode == 'bootstrap'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
