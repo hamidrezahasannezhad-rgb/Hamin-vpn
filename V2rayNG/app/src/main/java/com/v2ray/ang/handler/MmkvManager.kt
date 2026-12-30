@@ -23,6 +23,8 @@ import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.extension.moveItem
 import com.v2ray.ang.dto.entities.RulesetItem
 import com.v2ray.ang.dto.entities.ServerAffiliationInfo
+import com.v2ray.ang.hamin.v3.select.TestHistory
+import com.v2ray.ang.hamin.v3.select.TestSample
 import com.v2ray.ang.dto.entities.SubscriptionCache
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.dto.entities.SubscriptionUsageInfo
@@ -568,16 +570,22 @@ object MmkvManager {
      *
      * @param guid The server GUID.
      * @param testResult The test delay in milliseconds.
+     * @param realDelay HAMIN: true for a real delay test, false for a TCP test, null when unknown; a known kind is
+     * also added to the bounded test history (TestHistory) that "connect best" scores.
      */
-    fun encodeServerTestDelayMillis(guid: String, testResult: Long) {
+    fun encodeServerTestDelayMillis(guid: String, testResult: Long, realDelay: Boolean? = null) {
         if (guid.isBlank()) {
             return
         }
         // PattNG: under the lock of the test results, see withTestResultLock; a write the storage refused is logged.
         withTestResultLock {
             val aff = decodeServerAffiliationInfo(guid) ?: ServerAffiliationInfo()
+            val now = System.currentTimeMillis()
             aff.testDelayMillis = testResult
-            aff.testTimeMillis = System.currentTimeMillis()
+            aff.testTimeMillis = now
+            if (realDelay != null) {
+                aff.recentResults = TestHistory.append(aff.recentResults, TestSample(testResult, now, realDelay), now)
+            }
             if (!serverAffStorage.encode(guid, JsonUtil.toJson(aff))) {
                 LogUtil.e(TAG, "MmkvManager: the storage refused the test result of profile $guid")
             }
