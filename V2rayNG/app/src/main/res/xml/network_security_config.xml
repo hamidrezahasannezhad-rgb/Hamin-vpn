@@ -1,11 +1,55 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    HAMIN network security config (applies to the app's own Java/WebView requests: subscription and update
+    downloads, WebDAV, geo-file and routing-rule downloads, the optional IP check). It does NOT apply to traffic
+    the Xray/sing-box/Aether cores carry through the tunnel (native code), nor to the cores' own delay tests.
+    Full reasoning and every exception: docs/hamin/SECURITY_BACKUP_AND_NETWORK.md.
+
+    Trust: only the system CA store in every build users install. Certificates the user added to the device
+    (user CAs) are trusted only by debuggable builds, through <debug-overrides>.
+
+    Cleartext (http://): the one remaining exception is base-config cleartextTrafficPermitted="true". It is
+    kept ONLY for addresses the user types in: a subscription that the user explicitly marked "allow insecure
+    URL" (the app refuses http:// subscriptions otherwise), a WebDAV server (often a NAS on the LAN), custom
+    geo-file / routing-rule / IP-check / connection-test URLs, and the browser dialer's native mode, which carries
+    a profile's non-TLS ws:// / http transport to the user's own server through OkHttp. Android cannot scope this per URL, and denying it would silently
+    break those existing setups on upgrade. Every host HAMIN itself contacts is listed below with cleartext
+    denied, so a built-in request can never fall back to plain HTTP. Loopback (the local proxy, the browser
+    dialer page) is listed explicitly so it keeps working if the base flag is ever turned off.
+-->
 <network-security-config xmlns:tools="http://schemas.android.com/tools">
     <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!-- Loopback: local HTTP/SOCKS inbound of the core and the browser-dialer page. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
+
+    <!-- Hosts HAMIN itself fetches from (fixed URLs): HTTPS only. Connection-test hosts (gstatic.com, google.com,
+         cp.cloudflare.com, ...) are deliberately not listed: users commonly set the http:// form of those test URLs,
+         and the Aether delay test fetches it through OkHttp, which would then fail. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <!-- Update check, release and geo-file downloads (and their redirect targets). -->
+        <domain includeSubdomains="true">github.com</domain>
+        <domain includeSubdomains="true">githubusercontent.com</domain>
+        <!-- Default IP-info service (exit check through the tunnel; optional consented direct check). -->
+        <domain includeSubdomains="true">ip.sb</domain>
+        <!-- Psiphon server list. -->
+        <domain includeSubdomains="false">s3.amazonaws.com</domain>
+    </domain-config>
+
+    <!-- Debuggable builds only: also trust user-added CAs (traffic inspection while developing). -->
+    <debug-overrides>
         <trust-anchors>
             <certificates src="system" />
             <certificates
                 src="user"
                 tools:ignore="AcceptsUserCertificates" />
         </trust-anchors>
-    </base-config>
+    </debug-overrides>
 </network-security-config>
