@@ -88,8 +88,14 @@ object AndroidVpnEngine {
                                 is RealPingEvent.Result -> if (event.guid == guid) {
                                     val delayMs = event.delayMillis
                                     cont.resume(if (delayMs > 0L) delayMs.toInt() else null)
+                                    // The answer is in: release the worker's thread pool and native wait now instead of
+                                    // leaving it to finish on its own.
+                                    runCatching { worker?.cancel() }
                                 }
-                                is RealPingEvent.Finish -> cont.resume(null)
+                                is RealPingEvent.Finish -> {
+                                    if (cont.isActive) cont.resume(null)
+                                    runCatching { worker?.cancel() }
+                                }
                                 else -> Unit
                             }
                         }

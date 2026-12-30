@@ -64,7 +64,7 @@ class AndroidEngineAutoActions(
                     val target = resolveGuid(candidate.value) ?: return null
                     val previous = MmkvManager.getSelectServer()
                     if (target == previous) return null
-                    remember(candidate.value) {
+                    remember(restoreKey(candidate)) {
                         if (previous != null) MmkvManager.setSelectServer(previous)
                         restart()
                     }
@@ -75,7 +75,7 @@ class AndroidEngineAutoActions(
                     val guid = MmkvManager.getSelectServer() ?: return null
                     val config = MmkvManager.decodeServerConfig(guid) ?: return null
                     val old = config.muxEnabled
-                    remember(candidate.value) {
+                    remember(restoreKey(candidate)) {
                         MmkvManager.decodeServerConfig(guid)?.let { current ->
                             runCatching { MmkvManager.encodeServerConfig(guid, current.copy(muxEnabled = old)) }
                         }
@@ -88,7 +88,7 @@ class AndroidEngineAutoActions(
                     val value = dnsValue(candidate.value) ?: return null
                     val key = AppConfig.PREF_REMOTE_DNS
                     val old = MmkvManager.decodeSettingsString(key)
-                    remember(candidate.value) {
+                    remember(restoreKey(candidate)) {
                         MmkvManager.encodeSettings(key, old)
                         restart()
                     }
@@ -100,7 +100,7 @@ class AndroidEngineAutoActions(
                     val prefer = candidate.value == "ipv6"
                     val oldIpv6 = MmkvManager.decodeSettingsBool(AppConfig.PREF_IPV6_ENABLED, true)
                     val oldPrefer = MmkvManager.decodeSettingsBool(AppConfig.PREF_PREFER_IPV6, false)
-                    remember(candidate.value) {
+                    remember(restoreKey(candidate)) {
                         MmkvManager.encodeSettings(AppConfig.PREF_IPV6_ENABLED, oldIpv6)
                         MmkvManager.encodeSettings(AppConfig.PREF_PREFER_IPV6, oldPrefer)
                         restart()
@@ -117,9 +117,12 @@ class AndroidEngineAutoActions(
     }
 
     override fun rollback(candidate: AutoCandidate) {
-        val restore = synchronized(restoreActions) { restoreActions.remove(candidate.value) } ?: return
+        val restore = synchronized(restoreActions) { restoreActions.remove(restoreKey(candidate)) } ?: return
         runCatching { restore() }
     }
+
+    /** Same value text can belong to different variables; keep each restore action separate. */
+    private fun restoreKey(candidate: AutoCandidate): String = "${candidate.variable.name}:${candidate.value}"
 
     override fun measure(candidate: AutoCandidate): LabMeasurement = try {
         runBlocking {
