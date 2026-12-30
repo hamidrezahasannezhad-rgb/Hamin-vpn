@@ -137,6 +137,7 @@
     <string name="server_lab_bandwidth_up">د پورته کولو بینډ ویډت (ملاتړ شوي واحدونه: k/m/g/t)</string>
     <string name="server_lab_xhttp_mode">د XHTTP حالت</string>
     <string name="server_lab_xhttp_extra">د XHTTP اضافي خام JSON، بڼه: { XHTTPObject }</string>
+    <string name="drive_setup_hint">کوډ شوی VLESS او جلا ګوګل حساب وکاروئ. یوازې د فولډر پېژند ولیکئ. دا معلومات ډرایو ته بشپړ لاسرسی ورکوي.</string>
     <string name="server_lab_xdrive_service">د xdrive خدمت</string>
     <string name="server_lab_xdrive_remote_folder">د xdrive لرې فولډر</string>
     <string name="server_lab_xdrive_secrets">د xdrive رازونه، په کامو سره جلا (Google Drive: ClientID,ClientSecret,RefreshToken؛ S3: AccessKey,SecretKey[,SessionToken])</string>

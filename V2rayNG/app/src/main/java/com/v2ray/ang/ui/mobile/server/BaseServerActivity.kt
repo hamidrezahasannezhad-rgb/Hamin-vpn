@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -16,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,11 +31,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.core.DriveFields
 import com.v2ray.ang.AppConfig.REALITY
 import com.v2ray.ang.AppConfig.TLS
 import com.v2ray.ang.R
@@ -223,6 +227,25 @@ abstract class BaseServerActivity : BaseComponentActivity() {
     }
 
     @Composable
+    private fun DriveCredentialFields(state: ServerUiState) {
+        Text(stringResource(R.string.drive_setup_hint), Modifier.padding(horizontal = 16.dp))
+        val values = DriveFields.read(state.xdriveSecrets)
+        val labels = listOf(R.string.drive_client_id, R.string.drive_client_secret, R.string.drive_refresh_token)
+        labels.forEachIndexed { index, label ->
+            OutlinedTextField(
+                value = values[index],
+                onValueChange = { state.xdriveSecrets = DriveFields.replace(state.xdriveSecrets, index, it) },
+                label = { Text(stringResource(label)) },
+                singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Password),
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                    .then(LocalEditorFocus.current?.target() ?: Modifier)
+            )
+        }
+    }
+
+    @Composable
     protected fun CommonNetworkFields(
         state: ServerUiState,
         options: FieldOptions
@@ -268,7 +291,18 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                         when (state.network) {
                             NetworkType.GRPC.type -> state.mode = it
                             NetworkType.XHTTP.type -> state.xhttpMode = it
-                            NetworkType.XDRIVE.type -> state.xdriveService = it
+                            NetworkType.XDRIVE.type -> {
+                                val previous = state.xdriveService.ifBlank { AppConfig.XDRIVE_SERVICE_GOOGLE_DRIVE }
+                                if (previous != it && (previous == AppConfig.XDRIVE_SERVICE_GOOGLE_DRIVE ||
+                                        previous == "Google Drive" || it == AppConfig.XDRIVE_SERVICE_GOOGLE_DRIVE)
+                                ) {
+                                    // Never reuse OAuth values with another storage provider.
+                                    state.xdriveSecrets = ""
+                                    state.xdriveExtra = ""
+                                    state.path = ""
+                                }
+                                state.xdriveService = it
+                            }
                             else -> state.headerType = it
                         }
                     }
@@ -321,11 +355,17 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                 )
             }
             if (state.network == NetworkType.XDRIVE.type) {
-                FormTextField(
-                    stringResource(R.string.server_lab_xdrive_secrets),
-                    state.xdriveSecrets,
-                    { state.xdriveSecrets = it }
-                )
+                if (state.xdriveService.isBlank() || state.xdriveService == AppConfig.XDRIVE_SERVICE_GOOGLE_DRIVE ||
+                    state.xdriveService == "Google Drive"
+                ) {
+                    DriveCredentialFields(state)
+                } else {
+                    FormTextField(
+                        stringResource(R.string.server_lab_xdrive_secrets),
+                        state.xdriveSecrets,
+                        { state.xdriveSecrets = it }
+                    )
+                }
                 FormTextField(
                     stringResource(R.string.server_lab_xdrive_extra),
                     state.xdriveExtra,

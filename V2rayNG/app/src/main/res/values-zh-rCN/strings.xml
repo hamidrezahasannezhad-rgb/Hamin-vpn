@@ -147,6 +147,7 @@
     <string name="server_lab_bandwidth_up">带宽上行 (支持的单位 k/m/g/t)</string>
     <string name="server_lab_xhttp_mode">XHTTP 模式</string>
     <string name="server_lab_xhttp_extra">XHTTP Extra 原始 JSON，格式： { XHTTPObject }</string>
+    <string name="drive_setup_hint">请使用加密的 VLESS 和单独的 Google 账号。只填写文件夹 ID。这些凭据拥有云端硬盘的完整访问权限。</string>
     <string name="server_lab_xdrive_service">xdrive 服务</string>
     <string name="server_lab_xdrive_remote_folder">xdrive 远程文件夹</string>
     <string name="server_lab_xdrive_secrets">xdrive 密钥，逗号分隔 (Google Drive: ClientID,ClientSecret,RefreshToken; S3: AccessKey,SecretKey[,SessionToken])</string>

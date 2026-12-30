@@ -5,10 +5,13 @@ import androidx.lifecycle.viewModelScope
 import com.google.gson.JsonObject
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
+import com.v2ray.ang.core.CoreOutboundBuilder
+import com.v2ray.ang.core.DriveFields
 import com.v2ray.ang.core.EchOutbound
 import com.v2ray.ang.core.TlsSettingsCheck
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
+import com.v2ray.ang.enums.NetworkType
 import com.v2ray.ang.extension.toast
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.CertificateFingerprintManager
@@ -73,10 +76,25 @@ class ServerViewModel(
         }
     }
 
+    private fun driveError(config: ProfileItem): Int? {
+        val settings = CoreOutboundBuilder.buildXdriveSettings(config) ?: return R.string.server_lab_xdrive_extra
+        if (settings.service != AppConfig.XDRIVE_SERVICE_GOOGLE_DRIVE) return null
+        return when {
+            config.configType != EConfigType.VLESS -> R.string.drive_setup_hint
+            config.method.isNullOrBlank() || config.method?.trim().equals("none", true) -> R.string.server_lab_encryption
+            !DriveFields.validFolder(settings.remoteFolder) -> R.string.server_lab_xdrive_remote_folder
+            !config.xdriveSecrets.isNullOrBlank() && !DriveFields.valid(config.xdriveSecrets?.split(',')) ->
+                R.string.server_lab_xdrive_secrets
+            !DriveFields.valid(settings.secrets) -> R.string.server_lab_xdrive_secrets
+            else -> null
+        }
+    }
+
     private fun configError(config: ProfileItem): Int? = when {
         config.configType == EConfigType.TROJAN && config.security.isNullOrBlank() -> R.string.server_lab_stream_security
         !config.xhttpExtra.isNullOrBlank() && JsonUtil.parseString(config.xhttpExtra) == null -> R.string.server_lab_xhttp_extra
         !config.finalMask.isNullOrBlank() && JsonUtil.parseString(config.finalMask) == null -> R.string.server_lab_final_mask
+        config.network == NetworkType.XDRIVE.type -> driveError(config)
         !config.xdriveExtra.isNullOrBlank() && JsonUtil.parseString(config.xdriveExtra) == null -> R.string.server_lab_xdrive_extra
         else -> null
     }

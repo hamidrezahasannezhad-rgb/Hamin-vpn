@@ -147,6 +147,7 @@
     <string name="server_lab_bandwidth_up">Băng thông tải lên (đơn vị hỗ trợ: k/m/g/t)</string>
     <string name="server_lab_xhttp_mode">Chế độ XHTTP</string>
     <string name="server_lab_xhttp_extra">JSON thô của XHTTP Extra, định dạng: { XHTTPObject }</string>
+    <string name="drive_setup_hint">Dùng VLESS có mã hóa và tài khoản Google riêng. Chỉ nhập ID thư mục. Thông tin này cấp toàn quyền truy cập Drive.</string>
     <string name="server_lab_xdrive_service">Dịch vụ xdrive</string>
     <string name="server_lab_xdrive_remote_folder">Thư mục từ xa xdrive</string>
     <string name="server_lab_xdrive_secrets">Khóa bí mật xdrive, phân tách bằng dấu phẩy (Google Drive: ClientID,ClientSecret,RefreshToken; S3: AccessKey,SecretKey[,SessionToken])</string>

@@ -147,6 +147,7 @@
     <string name="server_lab_bandwidth_up">وا روء رئڌن پئنا باند (واهڌ)</string>
     <string name="server_lab_xhttp_mode">هالت XHTTP</string>
     <string name="server_lab_xhttp_extra">XHTTP Extra خام JSON، قالوو: { XHTTPObject }</string>
+    <string name="drive_setup_hint">از VLESS رمزگذاری‌شده و حساب گوگل جدا استفاده کن. فقط شناسه پوشه را وارد کن. این اطلاعات دسترسی کامل به درایو می‌دهند.</string>
     <string name="server_lab_xdrive_service">سرویس xdrive</string>
     <string name="server_lab_xdrive_remote_folder">پوشه دیر xdrive</string>
     <string name="server_lab_xdrive_secrets">رزما xdrive، جوڌا وابیڌه وا کاما (Google Drive: ClientID,ClientSecret,RefreshToken; S3: AccessKey,SecretKey[,SessionToken])</string>

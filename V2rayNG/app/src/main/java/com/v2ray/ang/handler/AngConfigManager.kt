@@ -12,7 +12,9 @@ import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.dto.entities.SubscriptionCache
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.dto.entities.SubscriptionUsageInfo
+import com.v2ray.ang.core.DriveFields
 import com.v2ray.ang.enums.EConfigType
+import com.v2ray.ang.enums.NetworkType
 import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.extension.isNotNullEmpty
 import com.v2ray.ang.fmt.AetherFmt
@@ -143,7 +145,7 @@ object AngConfigManager {
         try {
             if (guid == null) return -1
             val result = CoreConfigManager.getV2rayConfig(context, guid)
-            if (result.status) {
+            if (result.status && DriveFields.canCopy(result.content)) {
                 Utils.setClipboard(context, result.content)
             } else {
                 return -1
@@ -165,6 +167,7 @@ object AngConfigManager {
         try {
             val config = MmkvManager.decodeServerConfig(guid) ?: return ""
 
+            if (config.network == NetworkType.XDRIVE.type) return ""
             return config.configType.protocolScheme + when (config.configType) {
                 EConfigType.VMESS -> VmessFmt.toUri(config)
                 EConfigType.SHADOWSOCKS -> ShadowsocksFmt.toUri(config)

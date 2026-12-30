@@ -147,6 +147,10 @@
     <string name="server_lab_bandwidth_up">Upload bandwidth (supported units: k/m/g/t)</string>
     <string name="server_lab_xhttp_mode">XHTTP Mode</string>
     <string name="server_lab_xhttp_extra">XHTTP Extra raw JSON, format: { XHTTPObject }</string>
+    <string name="drive_client_id" translatable="false">OAuth Client ID</string>
+    <string name="drive_client_secret" translatable="false">Client Secret</string>
+    <string name="drive_refresh_token" translatable="false">Refresh Token</string>
+    <string name="drive_setup_hint">Use encrypted VLESS and a separate Google account. Enter the folder ID only. These credentials grant full Drive access.</string>
     <string name="server_lab_xdrive_service">xdrive service</string>
     <string name="server_lab_xdrive_remote_folder">xdrive remote folder</string>
     <string name="server_lab_xdrive_secrets">xdrive secrets, comma separated (Google Drive: ClientID,ClientSecret,RefreshToken; S3: AccessKey,SecretKey[,SessionToken])</string>
