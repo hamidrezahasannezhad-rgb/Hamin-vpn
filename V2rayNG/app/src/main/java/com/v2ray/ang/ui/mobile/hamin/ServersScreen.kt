@@ -358,7 +358,7 @@ fun ServersScreen(
             catalog.subscriptions.forEach { sub ->
                 val count = catalog.entries.count { it.subscriptionId == sub.id }
                 if (count > 0 || sub.id == subId) {
-                    HaminChip("${sub.name.ifBlank { "—" }} · $count", selected = sub.id == subId) { onSubscriptionFilterChange(sub.id) }
+                    HaminChip("${sub.name.ifBlank { "—" }} · ${localizedCount(count)}", selected = sub.id == subId) { onSubscriptionFilterChange(sub.id) }
                 }
             }
         }
@@ -478,6 +478,13 @@ fun ServersScreen(
             }
         }
     }
+}
+
+/** HAMIN: [n] in the digits of the UI language (Persian digits in Persian), as the formatted strings show them. */
+@Composable
+internal fun localizedCount(n: Int): String {
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    return remember(n, locale) { java.text.NumberFormat.getIntegerInstance(locale).format(n.toLong()) }
 }
 
 /** HAMIN: the share link of [guid] (MMKV read, fast); null for configs without one. */
