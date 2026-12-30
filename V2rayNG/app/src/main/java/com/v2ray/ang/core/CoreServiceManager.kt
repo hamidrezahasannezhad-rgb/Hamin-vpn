@@ -205,7 +205,8 @@ object CoreServiceManager {
 
         LogUtil.i(AppConfig.TAG, "StartCore-Manager: Starting core loop for ${config.remarks}")
         val result = CoreConfigManager.getV2rayConfig(service, guid)
-        LogUtil.d(AppConfig.TAG, result.content)
+        // Never log the built config: it carries server addresses and profile credentials.
+        LogUtil.d(AppConfig.TAG, "StartCore-Manager: config built, status=${result.status}, length=${result.content.length}")
         if (!result.status) {
             if (result.localizedError) throw StartFailure(result.errorMessage)
             error(result.errorMessage.ifBlank { "Failed to get V2Ray config" })
