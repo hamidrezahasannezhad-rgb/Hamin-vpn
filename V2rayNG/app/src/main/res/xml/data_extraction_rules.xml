@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    HAMIN: Android 12+ (API 31+) backup rules. Nothing of HAMIN's leaves the device through the OS: not to the
+    cloud backup and not in a device-to-device (D2D) transfer to a new phone (cable, Wi-Fi or a vendor tool that
+    uses the Android D2D path). android:allowBackup="false" alone does not stop D2D on every vendor's build for
+    apps targeting 31+, hence the explicit device-transfer section; an omitted section would mean "copy all".
+
+    Why everything: profiles, subscription URLs (often with tokens), WebDAV URL/user/password, SOCKS/HTTP inbound
+    credentials, Aether/Psiphon identity keys and all settings live together in MMKV under files/mmkv and in
+    files/ subfolders, so there is no part that is safe to copy without the rest. Users move their data with the
+    in-app Backup & Restore (ZIP or encrypted .hbk file, or WebDAV), which this file does not affect.
+
+    Cross-platform (Android to iOS) transfer, Android 16 QPR2+, is opt-in through a <cross-platform-transfer>
+    section; it is deliberately absent, so it stays off.
+    See docs/hamin/SECURITY_BACKUP_AND_NETWORK.md.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+        <exclude domain="device_root" path="." />
+        <exclude domain="device_file" path="." />
+        <exclude domain="device_database" path="." />
+        <exclude domain="device_sharedpref" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+        <exclude domain="device_root" path="." />
+        <exclude domain="device_file" path="." />
+        <exclude domain="device_database" path="." />
+        <exclude domain="device_sharedpref" path="." />
+    </device-transfer>
+</data-extraction-rules>
