@@ -5,8 +5,8 @@
     uses the Android D2D path). android:allowBackup="false" alone does not stop D2D on every vendor's build for
     apps targeting 31+, hence the explicit device-transfer section; an omitted section would mean "copy all".
 
-    Why everything: profiles, subscription URLs (often with tokens), WebDAV URL/user/password, SOCKS/HTTP inbound
-    credentials, Aether/Psiphon identity keys and all settings live together in MMKV under files/mmkv and in
+    Why everything: profiles, subscription URLs (often with tokens), the WebDAV login, SOCKS/HTTP inbound logins,
+    the Aether and Psiphon identity material and all settings live together in MMKV under files/mmkv and in
     files/ subfolders, so there is no part that is safe to copy without the rest. Users move their data with the
     in-app Backup & Restore (ZIP or encrypted .hbk file, or WebDAV), which this file does not affect.
 

@@ -36,7 +36,22 @@
 17. **Connect best** (2.5.1) uses the real-delay test service and the app's connection test; untested on a
     device (VPN-permission first run, restart timing, many configs). Its test round replaces the shown test results of
     the tested configs, like any other test.
-18. **Android cloud backup**: `android:allowBackup="true"` (inherited) lets Android's own backup copy the app data,
-    secrets included, in the platform's format. Not changed here (it would affect device-to-device moves); decide
-    separately.
+18. **Android OS backup is off from 2.5.1** (`allowBackup=false` + data-extraction rules excluding everything from cloud
+    backup and device-to-device transfer). Moving to a new phone now needs the in-app backup (encrypted recommended).
+    Whether Samsung Smart Switch honours the D2D rules is a device check.
 19. v3-ui-completion commits were split per task after the work; only the branch head was compiled and tested.
+20. **Cleartext still allowed for user-typed hosts** (2.5.1): base network config keeps `cleartextTrafficPermitted`
+    for opted-in http subscriptions, LAN WebDAV, custom URLs and browser-dialer non-TLS transports; HAMIN's own hosts
+    are HTTPS-only and user CAs are trusted only in debug builds. A user who typed an `http://` URL on github.com /
+    githubusercontent.com / ip.sb (unlikely) now gets a cleartext refusal. See docs/hamin/SECURITY_BACKUP_AND_NETWORK.md.
+21. **Map origin** (2.5.1): shown from the mobile network country when the phone has one; on Wi-Fi-only devices only
+    after the consented IP check, which is refused while any VPN is on. An IP whose offline (geoip.dat) and service
+    countries disagree shows "Unknown" by design. Dual-SIM / roaming behaviour (network country = visited country)
+    and Android 16 TelephonyManager behaviour on the A73 are unverified.
+22. **306 HAMIN strings untranslated** in the 11 inherited non-Persian locales (they show English); lint reports
+    them as MissingTranslation. Plan in docs/hamin/LINT_TRANSLATIONS.md.
+23. **Installing a test-signed APK over the 2.5.0 release install fails** (different signer). For the A73 test, either
+    use a release-signed 2.5.1 (CI with signing=release) to test the upgrade path, or make an in-app backup, uninstall,
+    install the TEST build, restore.
+24. **CI workflow changed but not run** (2.5.1): signing now defaults to `test`; a release run uploads only checksums
+    unless `upload_release_apks` is set. First run should be `signing=test`.

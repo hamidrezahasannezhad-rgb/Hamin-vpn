@@ -1,3 +1,39 @@
+# Test report — 2.5.1 pre-device-test hardening (branch `hamin/v3-ui-completion`), 2026-12-30
+
+Same sandbox environment as the section below (JDK 21.0.13.1 aarch64, SDK 37.1, build-tools 37.0.0, aapt2 via qemu,
+Gradle 9.9.4 `--no-daemon`, Kotlin in-process, `libv2ray.aar` from CI run 52509627998). No phone; no CI run.
+
+| Check | Result |
+|---|---|
+| `compilePlaystoreDebugKotlin compileFdroidDebugKotlin compilePlaystoreReleaseKotlin compileFdroidReleaseKotlin` | ✅ BUILD SUCCESSFUL at the final source state, 0 errors (20 inherited warnings) |
+| `:app:testPlaystoreDebugUnitTest` | ✅ 1220 tests / 116 classes, 0 failures, 0 errors, 0 skipped (1204 + 16 new); re-run with `--rerun` after the last resource edit |
+| `:app:testFdroidDebugUnitTest` | ✅ 1220 tests / 116 classes, 0 failures, 0 errors, 0 skipped |
+| New test classes | `OriginCountryTest` 11 (2.5.0 origin bug reproduced; VPN refusal; offline/service agree, disagree, offline-only, service-only; mobile-network precedence; vendored geoip.dat), `PlatformSecurityConfigTest` 5 (manifest backup flags, both backup rule files, NSC trust anchors, HTTPS-only built-in hosts, loopback) |
+| `:app:lintPlaystoreDebug` | 🟡 **306 errors** (all `MissingTranslation`, 11 inherited non-Persian locales; KNOWN_ISSUES #22), **472 warnings**, **5 hints**. Before this pass: 311 errors (309 MissingTranslation + 2 `LocalContextGetResourceValueCall`), 472 warnings, 4 hints. `LocalContextGetResourceValueCall`: 0. New hint: one more `AutoboxingStateCreation` in `AuroraHomeScreen.kt` (map origin change). Warnings include the expected `InsecureBaseConfiguration` for the documented cleartext exception (KNOWN_ISSUES #20). Lint exits non-zero on the MissingTranslation errors, as before. |
+| Workflow `hamin-build.yml` | ✅ actionlint 1.7.12: no workflow errors; 8 shellcheck style notes, identical to before the change. Not run. |
+| gitleaks 8.30.1 over the new commits | ✅ no secrets. One `generic-api-key` hit in cb600098, `data_extraction_rules.xml` line 9: the word "credentials" in the XML comment followed by plain prose — a false positive. The comment is reworded in the docs commit, so the current tree scans clean; the hit stays in that one commit's history. |
+| `assemblePlaystoreRelease -PABI_FILTERS=arm64-v8a` + `aapt2 dump badging` | ✅ BUILD SUCCESSFUL (unsigned: the Gradle build has no release signing config; CI signs). `package: name='com.hamin.vpn' versionCode='4000769' versionName='2.5.1'`, minSdk 29, targetSdk 37, native-code arm64-v8a. Manifest: `allowBackup=false`, `fullBackupContent`, `dataExtractionRules` and `networkSecurityConfig` present; no `usesCleartextTraffic`. Local APK deleted after the check. |
+| Generated strings | ✅ `tools/strings/genstrings.py` reproduces both `strings_hamin.xml` exactly |
+| Upgrade compatibility vs 2.5.0 | see table below |
+
+### Upgrade compatibility 2.5.0 (run 52354429153, b5f727b6) → 2.5.1
+| Item | 2.5.0 | 2.5.1 | Verdict |
+|---|---|---|---|
+| applicationId playstore / fdroid | `com.hamin.vpn` / `com.hamin.vpn.fdroid` | same | ✅ unchanged |
+| versionCode playstore (every ABI and universal; `4_000_000 + base`) | 4000768 | 4000769 | ✅ +1 for each |
+| versionCode fdroid (`5_000_000 + 100 × base + abi`) | universal 5076800, arm64-v8a 5076801, armeabi-v7a 5076802, x86_64 5076803, x86 5076804 | 5076900, 5076901, 5076902, 5076903, 5076904 | ✅ each greater (+100); every 2.5.1 code > every 2.5.0 code |
+| APK names (CI) | `HAMIN-VPN_2.5.0_<abi>.apk`, `HAMIN-VPN_fdroid_2.5.0_<abi>.apk` | `…_2.5.1_…` (release); test runs add `-TEST` | ✅ |
+| Signing | CI injected signing, permanent key, cert SHA-256 `67:64:63:C4:…:6D:8B`, checked in CI | same secrets, same injection, same fingerprint check (release-only steps now) | ✅ same key when built with `signing=release` |
+| minSdk / targetSdk / compileSdk | 29 / 37 / 37.1 | 29 / 37 / 37.1 | ✅ unchanged (build.gradle.kts differs only in version lines) |
+| sharedUserId | none | none | ✅ |
+| Permissions | 11 `<uses-permission>` | identical list | ✅ no change |
+| Manifest `<application>` | allowBackup=true, usesCleartextTraffic=true | allowBackup=false + backup rules; usesCleartextTraffic removed (NSC governs) | ✅ no upgrade impact (data stays; only OS backup stops) |
+| Data format | MMKV stores | unchanged; no migration added | ✅ |
+Verdict: a **release-signed** 2.5.1 installs over 2.5.0 in place, for every ABI and both flavors. A test-signed 2.5.1
+cannot (different certificate) — see KNOWN_ISSUES #23.
+
+---
+
 # Test report — 2.5.1 UI completion (branch `hamin/v3-ui-completion`), 2026-12-30
 
 Environment: sandbox aarch64 Debian 13, 2 CPUs, 7 GB RAM; Temurin JDK 21.0.13.1 (aarch64); Android SDK platform 37.1 +

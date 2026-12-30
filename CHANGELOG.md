@@ -20,6 +20,23 @@ not device-tested, no CI run.
 - 🟡 AMOLED: window background follows the Compose scheme; Persian digits in Servers chip counts.
 - 🟡 Version 2.5.1 / base 769 (playstore 4000769, F-Droid 5000000 + 100 × 769 + ABI, e.g. arm64 5076901); About → What's new lists 2.5.1.
 
+### 2.5.1 pre-device-test hardening (2026-12-30)
+- 🟡 **Map origin fix** (2.5.0: a user in Iran saw "United Kingdom"): origin = the mobile network's country
+  (on-device, no request); otherwise the consented IP check, refused while any VPN is on, sent without any proxy,
+  country from the offline geoip.dat lookup; service/offline disagreement → "Unknown". Never a wrong country.
+  [Root cause](docs/hamin/MAP_ORIGIN_ROOT_CAUSE.md) — 7d12ffa8
+- 🟡 **OS backup off**: `allowBackup=false`, data-extraction rules exclude everything from cloud backup and
+  device-to-device transfer, full-backup rules exclude everything (API 29–30). In-app Backup & Restore unchanged.
+  — cb600098
+- 🟡 **Network security**: system CAs only (user CAs in debuggable builds only); cleartext denied for HAMIN's own
+  hosts; one documented exception (cleartext for user-typed hosts: opted-in http subscriptions, LAN WebDAV, custom
+  URLs). [Decisions](docs/hamin/SECURITY_BACKUP_AND_NETWORK.md) — 528de383
+- 🟡 **CI** (actionlint-validated, not run): signing defaults to `test`; release secrets only in two release-only steps; workflow token read-only
+  except bootstrap; release-signed APKs not uploaded as public artifacts unless explicitly requested.
+  [Environment proposal](docs/hamin/CI_SIGNING_ENVIRONMENT.md) (not configured) — ece3d0cb (not run)
+- ✅ **Lint**: 2 `LocalContextGetResourceValueCall` errors fixed (69e1e271); 5 language-neutral strings
+  `translatable="false"` (d254fecf). [Translation plan](docs/hamin/LINT_TRANSLATIONS.md)
+
 ## Unreleased — later (3.0.0 plan)
 
 - Route UI work (c044d3fc) awaits Android validation. [Full scope](ROADMAP.md) is planned, not shipped.

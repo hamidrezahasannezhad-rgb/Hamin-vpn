@@ -1,10 +1,26 @@
 # HAMIN VPN Aurora — project status
 
-Updated: 2026-12-30 (Asia/Tehran; v3 UI completion section added). Earlier sections: 2026-12-28. Branch: `hamin/aurora-phase1` (repo `hamidrezahasannezhad-rgb/Hamin-vpn`, public as of 2026-12-30).
+Updated: 2026-12-30 (Asia/Tehran; v3 UI completion and 2.5.1 hardening sections added). Earlier sections: 2026-12-28. Branch: `hamin/aurora-phase1` (repo `hamidrezahasannezhad-rgb/Hamin-vpn`, public as of 2026-12-30).
 Version: **2.5.0**, versionCode **4000768**, applicationId `com.hamin.vpn`.
 
 Legend: ✅ done and tested · 🟡 implemented, needs real-device test · 🔵 in progress · 🔴 not done / blocked.
 "Tested" = compiled and covered by the unit-test run in the sandbox. **No Phase 1 build has been installed on a phone.** Release-signed APKs built in CI run 52354429153.
+
+## 2.5.1 pre-device-test hardening — 2026-12-30 (branch `hamin/v3-ui-completion`)
+Still **2.5.1 / versionCode 4000769**. Not merged, no tag, no CI run, no device test. Details: CHANGELOG.md (2.5.1 hardening),
+KNOWN_ISSUES #18 and #20–24, TEST_REPORT.md (2.5.1 pre-device-test hardening section).
+
+| Area | Status | Notes |
+|---|---|---|
+| Map origin (2.5.0 showed "United Kingdom" in Iran) | 🟡 | mobile-network country first; consented IP check refused while a VPN is on; offline/service disagreement → "Unknown". Unit-tested; device check pending (A73, dual-SIM/roaming) |
+| OS backup / device transfer | 🟡 | `allowBackup=false`, data-extraction and full-backup rules exclude everything; in-app Backup & Restore unchanged. Smart Switch behaviour pending |
+| Network security config | 🟡 | system CAs only outside debug; HAMIN's own hosts HTTPS-only; cleartext kept for user-typed hosts (documented) |
+| CI workflow | 🟡 | `workflow_dispatch` only; signing defaults to `test`; release secrets only in release-only steps; actionlint clean. Not run |
+| Upgrade 2.5.0 → 2.5.1 | ✅ (static) | same applicationIds, every versionCode higher, same signer when built with `signing=release`; device upgrade test pending |
+| Compile 4 variants + unit tests | ✅ | 1220/1220 per flavor (playstore, fdroid), 0 failures |
+| Lint (`lintPlaystoreDebug`) | 🟡 | 306 errors (all MissingTranslation, inherited locales), 472 warnings, 5 hints; was 311 / 472 / 4. 0 LocalContextGetResourceValueCall |
+| gitleaks over the new commits | ✅ | no secrets; one comment-text false positive, reworded |
+| Device test (A73) | 🔴 | Pending Device Test; needs a release-signed 2.5.1 to test the in-place upgrade (KNOWN_ISSUES #23) |
 
 ## 2.5.1 UI completion pass — 2026-12-30 (branch `hamin/v3-ui-completion`, from `hamin/v3-integration` @ 6b74145d)
 Version **2.5.1 / versionCode 4000769** (base 769; owner decision: ships as 2.5.1, not 3.0.0). Not merged, no tag, no CI run, no device test. See
@@ -19,7 +35,7 @@ Version **2.5.1 / versionCode 4000769** (base 769; owner decision: ships as 2.5.
 | Persian strings completeness | ✅ | 983/983 translatable keys present in values-fa |
 | 16 KB page alignment (arm64 libs, CI test APK 52509627998) | ✅ | all LOAD segments ≥ 16 KB |
 | Compile 4 variants + unit tests | ✅ | see TEST_REPORT.md (v3 UI completion section) |
-| Lint (`lintPlaystoreDebug`) | 🟡 | 311 errors (309 MissingTranslation in non-Persian locales, 2 inherited LocalContextGetResourceValueCall in EditorOutcomeEffect.kt), 472 warnings, 4 hints; no new errors from this pass |
+| Lint (`lintPlaystoreDebug`) | 🟡 | at that pass: 311 errors (309 MissingTranslation in non-Persian locales, 2 inherited LocalContextGetResourceValueCall in EditorOutcomeEffect.kt), 472 warnings, 4 hints; now 306 / 472 / 5 after the hardening pass |
 
 ## Summary
 | Area | Status | Notes |
