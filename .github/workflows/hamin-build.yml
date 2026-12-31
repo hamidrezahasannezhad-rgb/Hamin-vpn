@@ -437,13 +437,22 @@ jobs:
           cat "$out/SHA256SUMS" "$out/BUILD_MANIFEST.txt"
 
       - name: Family QA on Android 16 (test key only, no APK upload)
-        timeout-minutes: 20
-        if: inputs.gradle_mode == 'strict' && inputs.signing == 'test' && github.ref == 'refs/heads/hamin/family-qa'
+        timeout-minutes: 35
+        if: inputs.gradle_mode == 'strict' && inputs.signing == 'test' && (github.ref == 'refs/heads/hamin/family-qa' || github.ref == 'refs/heads/hamin/v3-qa-recovery')
         run: bash ci/hamin-family-smoke.sh
+
+      - name: Upload sanitized Family QA reports (no APK)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always() && inputs.gradle_mode == 'strict' && inputs.signing == 'test' && (github.ref == 'refs/heads/hamin/family-qa' || github.ref == 'refs/heads/hamin/v3-qa-recovery')
+        with:
+          name: hamin-family-qa-reports
+          retention-days: 14
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/qa-reports/
 
       - name: Upload test-signed APKs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: inputs.gradle_mode == 'strict' && inputs.signing != 'release' && github.ref != 'refs/heads/hamin/family-qa'
+        if: inputs.gradle_mode == 'strict' && inputs.signing != 'release' && github.ref != 'refs/heads/hamin/family-qa' && github.ref != 'refs/heads/hamin/v3-qa-recovery'
         with:
           name: hamin-TEST-apks
           retention-days: 14
