@@ -249,7 +249,8 @@ launch() {
 }
 
 install_apk() {
-  if ! timeout 240 adb -s "$serial" install -r -t "${apks[0]}" >"$raw_dir/install.log" 2>&1; then
+  # Grant runtime permissions (notification, camera, local network) at install time so the first-launch permission dialog does not cover the app.
+  if ! timeout 240 adb -s "$serial" install -r -t -g "${apks[0]}" >"$raw_dir/install.log" 2>&1; then
     cat "$raw_dir/install.log"
     return 1
   fi
