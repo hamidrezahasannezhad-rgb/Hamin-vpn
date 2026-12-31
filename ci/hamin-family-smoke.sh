@@ -10,6 +10,8 @@ app='com.hamin.vpn'
 component="$app/com.v2ray.ang.ui.mobile.main.MainActivity"
 report_dir="${QA_REPORT_DIR:-$RUNNER_TEMP/qa-reports}"
 raw_dir="$RUNNER_TEMP/qa-raw"
+android_user_home="$RUNNER_TEMP/android-user-home"
+avd_home="$android_user_home/avd"
 boot_timeout="${QA_BOOT_TIMEOUT_SECONDS:-900}"
 steps_completed=0
 booted=0
@@ -61,6 +63,9 @@ collect_reports() {
     tail -n 200 "$raw_dir/emulator.log" | sanitize > "$report_dir/emulator-tail.log"
     sanitize "$raw_dir/emulator.log" > "$report_dir/emulator.log"
   fi
+  if [[ -f "$raw_dir/avdmanager.log" ]]; then
+    sanitize "$raw_dir/avdmanager.log" > "$report_dir/avdmanager.log"
+  fi
   if [[ "$booted" = 1 ]]; then
     timeout 30 adb -s "$serial" logcat -b crash -d 2>/dev/null | sanitize > "$report_dir/crashes.txt"
     timeout 30 adb -s "$serial" logcat -b events -d 2>/dev/null | grep -E 'am_anr|am_crash|am_proc_died' | sanitize > "$report_dir/app-events.txt"
@@ -98,6 +103,11 @@ log "Checking hardware acceleration (KVM)"
 emulator -accel-check 2>&1 | sanitize | tee "$report_dir/accel-check.txt"
 log "Acceleration check passed"
 
+export ANDROID_USER_HOME="$android_user_home"
+export ANDROID_AVD_HOME="$avd_home"
+mkdir -p "$ANDROID_AVD_HOME"
+log "ANDROID_USER_HOME=$ANDROID_USER_HOME ANDROID_AVD_HOME=$ANDROID_AVD_HOME"
+
 set +e
 printf 'no\n' | avdmanager create avd -n haminQA -k "$image" --force >"$raw_dir/avdmanager.log" 2>&1
 avd_rc=${PIPESTATUS[1]}
@@ -107,12 +117,24 @@ if (( avd_rc != 0 )); then
   log "FAIL: avdmanager could not create the test AVD"
   exit 1
 fi
-log "AVD haminQA created"
+if [[ ! -f "$ANDROID_AVD_HOME/haminQA.ini" ]]; then
+  found=$(find "$HOME" "$ANDROID_HOME" "$RUNNER_TEMP" -name 'haminQA.ini' -type f 2>/dev/null | head -1 || true)
+  if [[ -n "$found" ]]; then
+    ANDROID_AVD_HOME="$(dirname "$found")"
+    export ANDROID_AVD_HOME
+  fi
+fi
+if [[ ! -f "$ANDROID_AVD_HOME/haminQA.ini" ]]; then
+  log "FAIL: haminQA.ini was not created in $ANDROID_AVD_HOME"
+  { timeout 30 avdmanager list avd 2>&1 || true; ls -la "$ANDROID_AVD_HOME" "$HOME/.android/avd" 2>&1 || true; } | sanitize | tee -a "$report_dir/qa-summary.txt" || true
+  exit 1
+fi
+log "AVD haminQA created at $ANDROID_AVD_HOME/haminQA.ini"
 
 export ANDROID_SERIAL="$serial"
 adb start-server >/dev/null 2>&1 || true
 
-log "Starting emulator (cold boot, KVM required, software GPU)"
+log "Starting emulator (cold boot, KVM required, software GPU, ANDROID_AVD_HOME=$ANDROID_AVD_HOME)"
 emulator -avd haminQA \
   -no-window -no-audio -no-boot-anim -no-snapshot \
   -gpu swiftshader_indirect \
