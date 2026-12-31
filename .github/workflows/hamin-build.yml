@@ -147,6 +147,7 @@ jobs:
             ${{ runner.temp }}/gomobile-bind.log
 
   apk:
+    if: github.ref != 'refs/heads/hamin/family-qa' || (inputs.signing == 'test' && inputs.gradle_mode == 'strict')
     name: Build and test APK with the source-built AAR
     needs: xray-aar
     runs-on: ubuntu-24.04
@@ -435,9 +436,14 @@ jobs:
           } > "$out/BUILD_MANIFEST.txt"
           cat "$out/SHA256SUMS" "$out/BUILD_MANIFEST.txt"
 
+      - name: Family QA on Android 16 (test key only, no APK upload)
+        timeout-minutes: 20
+        if: inputs.gradle_mode == 'strict' && inputs.signing == 'test' && github.ref == 'refs/heads/hamin/family-qa'
+        run: bash ci/hamin-family-smoke.sh
+
       - name: Upload test-signed APKs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: inputs.gradle_mode == 'strict' && inputs.signing != 'release'
+        if: inputs.gradle_mode == 'strict' && inputs.signing != 'release' && github.ref != 'refs/heads/hamin/family-qa'
         with:
           name: hamin-TEST-apks
           retention-days: 14
