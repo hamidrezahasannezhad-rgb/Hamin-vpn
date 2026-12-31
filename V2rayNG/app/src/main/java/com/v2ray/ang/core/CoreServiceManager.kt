@@ -70,6 +70,8 @@ object CoreServiceManager {
     @Volatile
     private var networkMonitor: NetworkMonitor? = null
 
+    internal fun measuredUpstream(): android.net.Network? = networkMonitor?.currentUpstream()
+
     /**
      * PattNG: the starts of the core under way, guarded by [startLock]. A root start runs off the main thread, and
      * has no monitor until it is over; [releaseAfterStoppedReload] leaves the cores alone meanwhile.

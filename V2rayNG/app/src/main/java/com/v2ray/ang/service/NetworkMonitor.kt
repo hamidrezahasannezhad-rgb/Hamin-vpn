@@ -44,6 +44,9 @@ class NetworkMonitor(
     // thread, so the state below is read and written under this lock.
     private val lock = Any()
     private var upstream: Network? = null
+    /** Read the route selected by the same network request that drives the tunnel. */
+    internal fun currentUpstream(): Network? = synchronized(lock) { if (registered) upstream else null }
+
     private var handoverJob: Job? = null
     private var registered = false
 

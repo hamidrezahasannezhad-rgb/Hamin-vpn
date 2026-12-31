@@ -55,7 +55,8 @@ class V3EngineMonitorTest {
         assertEquals("data", tick.assessment.failedStage)
         assertTrue(tick.failover is FailoverDecision.NotConfirmed)
         assertNull(tick.switchToProfileId)
-        assertEquals(1, tick.observation?.successCount)
+        assertEquals(0, tick.observation?.successCount)
+        assertEquals(1, tick.observation?.failCount)
         assertEquals(DayPart.MORNING, tick.observation?.dayPart)
     }
 

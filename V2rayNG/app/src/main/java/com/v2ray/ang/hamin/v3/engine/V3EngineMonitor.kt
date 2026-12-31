@@ -74,6 +74,7 @@ class V3EngineMonitor(
     private var ipLockState = IpLockState()
     private var currentIndex = 0
     private var currentProfileId: String? = null
+    private var lastRoute: String? = null
     private var runningSession = false
     private var sessionStartMillis: Long? = null
     private val latencies = ArrayDeque<Int>()
@@ -88,6 +89,7 @@ class V3EngineMonitor(
         ipLockState = IpLockState()
         currentIndex = 0
         currentProfileId = null
+        lastRoute = null
         runningSession = false
         sessionStartMillis = null
         latencies.clear()
@@ -102,6 +104,13 @@ class V3EngineMonitor(
     fun currentProfileId(): String? = currentProfileId
 
     fun onSample(sample: EngineSample, candidates: List<String>, nowMillis: Long): MonitorTick {
+        if (lastRoute != null && lastRoute != sample.networkKey) {
+            // Preserve the IP warning baseline and global attempt budget across network changes.
+            failoverState = failoverState.copy(consecutiveFailures = 0)
+            flowTracker.reset()
+            runningSession = false
+        }
+        lastRoute = sample.networkKey
         val profileId = sample.profileId ?: currentProfileId
         if (profileId != null) {
             val index = candidates.indexOf(profileId)
@@ -141,6 +150,9 @@ class V3EngineMonitor(
             thresholds = thresholds,
         )
 
+        val blocked = assessment.state == HealthState.CONNECTED_NO_DATA && assessment.evidenceSufficient
+        val successes = if (blocked) 0 else sample.successCount.coerceAtLeast(0)
+        val failures = if (blocked) samples else sample.failCount.coerceAtLeast(0)
         if (sample.running) {
             if (!runningSession) {
                 runningSession = true
@@ -153,8 +165,8 @@ class V3EngineMonitor(
                 disconnectCount = 0
             }
             sampleCount += 1
-            totalSuccess += sample.successCount.coerceAtLeast(0)
-            totalFail += sample.failCount.coerceAtLeast(0)
+            totalSuccess += successes
+            totalFail += failures
             sample.latencyMillis?.takeIf { it >= 0 }?.let {
                 latencies.addLast(it)
                 while (latencies.size > maxHistory) latencies.removeFirst()
@@ -233,19 +245,20 @@ class V3EngineMonitor(
         }
 
         val observation: NetworkObservation? = if (
-            sample.running && !sample.profileId.isNullOrBlank() && sample.networkKey.isNotBlank() && samples > 0
+            sample.running && !sample.profileId.isNullOrBlank() && sample.networkKey.isNotBlank() && samples > 0 &&
+            (failures > 0 || (flow == FlowState.FLOWING && assessment.evidenceSufficient))
         ) {
             NetworkObservation(
                 networkKey = sample.networkKey,
                 dayPart = NetworkMemory.dayPart(sample.hourOfDay),
                 profileId = sample.profileId,
                 profileVersion = sample.profileVersion,
-                successCount = sample.successCount.coerceAtLeast(0),
-                failCount = sample.failCount.coerceAtLeast(0),
+                successCount = successes,
+                failCount = failures,
                 latencyMillis = sample.latencyMillis?.takeIf { it >= 0 },
                 outageSeconds = sample.outageSeconds.coerceAtLeast(0),
                 observedAtMillis = nowMillis,
-                throughputKbps = sample.throughputKbps?.takeIf { it >= 0 },
+                throughputKbps = sample.throughputKbps?.takeIf { !blocked && it >= 0 },
             )
         } else {
             null

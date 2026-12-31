@@ -28,6 +28,7 @@ class AndroidEngineAutoActions(
     private val profileTokenToGuid: Map<String, String> = emptyMap(),
 ) : AutoActions {
     private val appContext = context.applicationContext
+    private val initialRoute = AndroidVpnEngine.networkKeyNow(appContext)
     private val restoreActions = HashMap<String, () -> Unit>()
 
     override fun currentPolicy(): RoutingPolicy {
@@ -58,6 +59,7 @@ class AndroidEngineAutoActions(
     }
 
     override fun apply(candidate: AutoCandidate): RoutingPolicy? {
+        if (initialRoute.isBlank() || AndroidVpnEngine.networkKeyNow(appContext) != initialRoute) return null
         if (preview(candidate) == null) return null
         return try {
             when (candidate.variable) {
@@ -146,7 +148,9 @@ class AndroidEngineAutoActions(
             val bytes = (endTotals.first - startTotals.first).coerceAtLeast(0L) +
                 (endTotals.second - startTotals.second).coerceAtLeast(0L)
             val elapsed = (System.currentTimeMillis() - start).coerceAtLeast(1L)
-            val verified = success > 0 && bytes > 0L
+            val verified = RouteEvidence.usableTrial(
+                initialRoute, AndroidVpnEngine.networkKeyNow(appContext), success, endTotals.second - startTotals.second,
+            )
             LabMeasurement(
                 status = if (verified) TrialStatus.VERIFIED else TrialStatus.NOT_DONE,
                 successCount = success,

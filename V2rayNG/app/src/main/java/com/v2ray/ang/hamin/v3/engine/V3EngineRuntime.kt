@@ -63,6 +63,7 @@ object V3EngineRuntime {
     private var sessionUp = 0L
     private var sessionDown = 0L
     private var lastTotals: Pair<Long, Long>? = null
+    private var lastRoute: String? = null
     private var lastSampleAt = 0L
     private var lastExitLookupAt = 0L
     private var lastExitCountry: String? = null
@@ -84,6 +85,7 @@ object V3EngineRuntime {
                 sessionStart = now
                 sessionUp = 0L
                 sessionDown = 0L
+                lastRoute = null
                 lastExitCountry = null
                 lastExitLookupAt = 0L
                 weakTicks = 0
@@ -202,6 +204,9 @@ object V3EngineRuntime {
         val base = synchronized(lock) { lastTotals }
         val window = if (lastSampleAt > 0L) now - lastSampleAt else null
         val (sample, totals) = AndroidVpnEngine.sample(context, base, window, lookupExit)
+        val routeAfter = AndroidVpnEngine.networkKeyNow(context)
+        val changed = lastRoute != null && lastRoute != sample.networkKey
+        lastRoute = routeAfter
         if (lookupExit) lastExitLookupAt = now
         synchronized(lock) {
             if (base != null) {
@@ -211,7 +216,14 @@ object V3EngineRuntime {
             lastTotals = totals
             lastSampleAt = now
             sample.profileId?.let { sessionProfileId = it }
-            sample.exitCountry?.takeIf { it.isNotBlank() }?.let { lastExitCountry = it }
+            if (changed || routeAfter != sample.networkKey) lastExitCountry = null
+            else sample.exitCountry?.takeIf { it.isNotBlank() }?.let { lastExitCountry = it }
+        }
+        // Never associate a probe spanning a handover with either network.
+        if (routeAfter != sample.networkKey || changed) {
+            weakTicks = 0
+            lastExitLookupAt = 0L
+            return
         }
         val candidates = AndroidVpnEngine.orderedCandidates(sample.profileId, sample.networkKey, sample.hourOfDay, now)
         val tick = monitor.onSample(sample, candidates, now)
@@ -225,7 +237,8 @@ object V3EngineRuntime {
             V3Storage.addEvent(V3Event(now, V3EventKind.IP_CHANGED, sample.profileId.orEmpty(), detail = tick.ipLock.messageKey))
         }
 
-        val auto = V3Storage.autoEnabled()
+        val auto = V3Storage.autoEnabled() && routeAfter.isNotBlank() &&
+            routeAfter == AndroidVpnEngine.networkKeyNow(context)
         when (tick.failover) {
             is FailoverDecision.Switch -> {
                 val target = tick.switchToProfileId

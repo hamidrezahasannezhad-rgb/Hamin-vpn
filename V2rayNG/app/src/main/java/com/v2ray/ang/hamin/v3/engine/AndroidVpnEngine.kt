@@ -3,6 +3,10 @@ package com.v2ray.ang.hamin.v3.engine
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Build
+import android.provider.Settings
+import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.core.CoreServiceManager
 import com.v2ray.ang.core.LauncherManager
@@ -238,20 +242,39 @@ object AndroidVpnEngine {
         }
     }
 
-    private fun networkKey(context: Context): String {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return "none"
-        val caps = runCatching {
-            cm.allNetworks.firstOrNull { network ->
-                val c = cm.getNetworkCapabilities(network) ?: return@firstOrNull false
-                c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                    !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-            }?.let { cm.getNetworkCapabilities(it) }
-        }.getOrNull() ?: return "none"
-        return when {
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular_other"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "wifi_other"
-            else -> "other"
+    private fun networkKey(context: Context): String = try {
+        resolveNetworkKey(context)
+    } catch (e: RuntimeException) {
+        LogUtil.w(AppConfig.TAG, "V3: network identity unavailable", e)
+        ""
+    }
+
+    private fun resolveNetworkKey(context: Context): String {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return ""
+        val network = CoreServiceManager.measuredUpstream() ?: cm.activeNetwork ?: return ""
+        val caps = cm.getNetworkCapabilities(network) ?: return ""
+        if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        ) return ""
+        val wifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+        val cellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+        val ethernet = caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+        if (listOf(wifi, cellular, ethernet).count { it } != 1) return ""
+        if (!cellular) {
+            val boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
+            return RouteEvidence.local(wifi, boot, network.networkHandle)
         }
+        val telephony = context.getSystemService(TelephonyManager::class.java) ?: return ""
+        val sub = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            SubscriptionManager.getActiveDataSubscriptionId()
+        } else {
+            SubscriptionManager.getDefaultDataSubscriptionId()
+        }
+        if (!SubscriptionManager.isValidSubscriptionId(sub)) return ""
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val ids = caps.subscriptionIds
+            if (ids.isNotEmpty() && ids.singleOrNull() != sub) return ""
+        }
+        return RouteEvidence.cellular(telephony.createForSubscriptionId(sub).networkOperator)
     }
 }

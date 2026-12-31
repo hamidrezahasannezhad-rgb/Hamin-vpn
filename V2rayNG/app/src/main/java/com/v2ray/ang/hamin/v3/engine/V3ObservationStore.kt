@@ -53,7 +53,16 @@ object V3ObservationStore {
         return result
     }
 
-    /** Adds [newObservation], drops expired or invalid entries, and keeps the newest [maxEntries]. */
+    // UTC day is only an eviction boundary. Ranking continues to use the measured local day part.
+    private data class Bucket(
+        val network: String,
+        val profile: String,
+        val version: Int,
+        val dayPart: DayPart,
+        val day: Long,
+    )
+
+    /** Keep a recent real sample per bucket before filling spare slots with the freshest history. */
     fun merge(
         stored: List<NetworkObservation>,
         newObservation: NetworkObservation?,
@@ -61,16 +70,36 @@ object V3ObservationStore {
         ttlMillis: Long = NetworkMemory.DEFAULT_TTL_MILLIS,
         maxEntries: Int = MAX_ENTRIES,
     ): List<NetworkObservation> {
-        val all = ArrayList<NetworkObservation>(stored.size + 1)
-        val oldestAllowed = nowMillis - ttlMillis
-        for (o in stored) {
-            if (o.observedAtMillis in oldestAllowed..nowMillis && o.successCount + o.failCount > 0) all.add(o)
+        if (maxEntries <= 0 || ttlMillis < 0 || nowMillis < 0) return emptyList()
+        val oldestAllowed = (nowMillis - ttlMillis).coerceAtLeast(0L)
+        val all = (stored + listOfNotNull(newObservation)).filter { o ->
+            o.observedAtMillis in oldestAllowed..nowMillis && o.networkKey.isNotBlank() && o.profileId.isNotBlank() &&
+                o.successCount >= 0 && o.failCount >= 0 && o.successCount.toLong() + o.failCount in 1L..Int.MAX_VALUE.toLong()
+        }.sortedBy { it.observedAtMillis }
+        if (all.size <= maxEntries) return all
+
+        // A 20-second stream would otherwise evict all other networks within 80 minutes. Keep actual
+        // observations, without aggregating/replaying counts or refreshing old timestamps. When there
+        // are more buckets than slots, the most recently seen buckets win.
+        val seen = HashSet<Bucket>()
+        val retained = BooleanArray(all.size)
+        var remaining = maxEntries
+        for (i in all.indices.reversed()) {
+            val o = all[i]
+            val bucket = Bucket(o.networkKey, o.profileId, o.profileVersion, o.dayPart, o.observedAtMillis / 86_400_000L)
+            if (seen.add(bucket)) {
+                retained[i] = true
+                if (--remaining == 0) break
+            }
         }
-        if (newObservation != null && newObservation.successCount + newObservation.failCount > 0) {
-            all.add(newObservation)
+        for (i in all.indices.reversed()) {
+            if (remaining == 0) break
+            if (!retained[i]) {
+                retained[i] = true
+                remaining--
+            }
         }
-        all.sortBy { it.observedAtMillis }
-        return if (all.size > maxEntries) all.subList(all.size - maxEntries, all.size).toList() else all
+        return all.filterIndexed { i, _ -> retained[i] }
     }
 
     private fun clean(raw: String): String =
