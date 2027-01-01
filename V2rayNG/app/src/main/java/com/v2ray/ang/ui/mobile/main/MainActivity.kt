@@ -139,7 +139,8 @@ open class MainActivity : HelperBaseComponentActivity(), HaminHost {
             if (refreshGroups) mainViewModel.onAction(MainAction.RefreshGroups)
             // HAMIN: a restore or a setting can change the configs the tabs show.
             mainViewModel.reloadCatalog()
-            if (restartService) LauncherManager.restartService(this)
+            // Settings can change the VPN interface itself (DNS, IPv6, per-app rules, MTU): rebuild it fully.
+            if (restartService) LauncherManager.restartService(this, rebuildTunnel = true)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
