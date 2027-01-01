@@ -92,6 +92,32 @@ object CoreServiceManager {
     @Volatile
     private var isReloading = false
 
+    /** Guards the claim of one reload at a time, from handover, manual restart, profile switch or recovery. */
+    private val reloadClaimLock = Any()
+
+    /** Reloads run off the main thread on this scope; recovery jobs are cancelled on stop and destroy. */
+    private val lifecycleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var recoveryJob: Job? = null
+
+    @Volatile
+    private var recoveryAttempts = 0
+
+    /** A restart asked for while a reload was running is served once that reload ends. */
+    @Volatile
+    private var pendingRestart = false
+
+    /** A profile whose config failed to reload is restored to this guid when it was the previous good one. */
+    @Volatile
+    private var currentConfigGuid: String? = null
+
+    /** True only while this manager itself stops the core; a shutdown callback then is not an unexpected loss. */
+    @Volatile
+    private var expectedCoreStop = false
+
+    /** Set once an unexpected core exit has been handled, cleared on the next successful start. */
+    @Volatile
+    private var coreExitHandled = false
+
     /** Tun descriptor the core was started with, null in the proxy only and root run modes. */
     private var currentVpnInterface: ParcelFileDescriptor? = null
 
@@ -185,6 +211,10 @@ object CoreServiceManager {
         mFilter.addAction(Intent.ACTION_USER_PRESENT)
         ContextCompat.registerReceiver(service, mMsgReceive, mFilter, Utils.receiverFlags())
 
+        cancelRecovery(resetAttempts = true)
+        pendingRestart = false
+        coreExitHandled = false
+        expectedCoreStop = false
         currentVpnInterface = vpnInterface
         launchCore(service, vpnInterface)
         startNetworkMonitor(service)
@@ -345,11 +375,15 @@ object CoreServiceManager {
         if (dialerAddr.isNotNullEmpty()) {
             CoreNativeManager.reconcileBrowserDialer(dialerAddr)
         }
+        expectedCoreStop = false
         coreController.startLoop(content, tunFd)
 
         if (!isRunning()) {
             error("Core failed to start")
         }
+        currentConfigGuid = guid
+        recoveryAttempts = 0
+        coreExitHandled = false
 
         // The Aether core dials out through an inbound of Xray, which listens once the start returns, so
         // the core starts after it rather than spending its first dials on a port nobody listens on yet.
@@ -440,7 +474,7 @@ object CoreServiceManager {
                 "StartCore-Manager: Aether core exited while running, stopping ${service.javaClass.simpleName}, guid=$guid"
             )
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, AetherCoreManager.stoppedMessage(service))
-            control.stopService()
+            control.stopService(StopReason.AETHER_EXIT)
         }
     }
 
@@ -449,15 +483,18 @@ object CoreServiceManager {
      * Unregisters broadcast receivers, stops notifications, and shuts down plugins.
      * @return True if the core was stopped successfully, false otherwise.
      */
-    fun stopCoreLoop(): Boolean {
+    fun stopCoreLoop(reason: StopReason = StopReason.USER): Boolean {
+        cancelRecovery(resetAttempts = true)
+        pendingRestart = false
+        coreExitHandled = false
         connectionTestScope.coroutineContext.cancelChildren()
         val service = getService() ?: return false
         // HAMIN: before the core stops, so the session's last traffic is still readable.
         runCatching { V3EngineRuntime.onCoreStopping() }
-
         networkMonitor?.unregister()
         networkMonitor = null
         currentVpnInterface = null
+        currentConfigGuid = null
         // First, so that nothing further down posts the notification again: the proxy-only and the
         // root service tear down in onDestroy, out of the foreground already, where a post outlives them.
         NotificationManager.cancelNotification()
@@ -465,6 +502,8 @@ object CoreServiceManager {
         AetherCoreManager.stop()
 
         if (isRunning()) {
+            expectedCoreStop = true
+            LogUtil.i(AppConfig.TAG, "StartCore-Manager: Stopping core, reason=$reason, guid=${MmkvManager.getSelectServer()}")
             CoroutineScope(Dispatchers.IO).launch {
                 try {
                     coreController.stopLoop()
@@ -506,72 +545,137 @@ object CoreServiceManager {
         networkMonitor = NetworkMonitor(
             connectivity = connectivity,
             onUnderlyingNetworksChanged = { networks -> serviceControl?.get()?.setUnderlyingNetworks(networks) },
-            claimHandover = { monitor -> claimReload(askedBy = monitor) },
+            claimHandover = { monitor -> claimHandoverReload(askedBy = monitor) },
             onHandover = { monitor -> reloadCore(askedBy = monitor) },
             describe = { "$runMode, guid=${MmkvManager.getSelectServer()}" },
         ).also { it.register() }
     }
 
     /**
-     * Claims the reload a handover seen by [askedBy] asks for, and marks it under way, so that a second
-     * handover does not begin one as well: only while [askedBy] is the service's monitor still, Xray runs
-     * and no reload is under way. The handover rule of NetworkMonitor: it calls this under the gate its
-     * unregister() closes first, so no reload is claimed once that has returned, and it has to be short. A
-     * stop unregisters and clears the monitor and a new start brings its own, so a handover of an earlier
-     * monitor reloads nothing; a stop that comes during the reload is told by goesOn and afterwards.
+     * Claims one reload at a time, from a handover, a manual restart, a profile switch or recovery. For a
+     * handover [askedBy] must still be the service's monitor and Xray must run; for a manual reload the core may
+     * be down while the service and its tunnel are still up, so recovery can bring it back. A stop unregisters
+     * and clears the monitor and a new start brings its own, so no old reload claims the new service.
      */
-    private fun claimReload(askedBy: NetworkMonitor): Boolean =
-        ReloadOutcome.handoverReloads(askedBy, current = networkMonitor, coreRunning = isRunning(), reloading = isReloading)
-            .also { if (it) isReloading = true }
+    private fun claimReload(askedBy: NetworkMonitor?, allowStoppedCore: Boolean = false): NetworkMonitor? =
+        synchronized(reloadClaimLock) {
+            if (isReloading) return null
+            val monitor = networkMonitor ?: return null
+            if (askedBy != null) {
+                if (!ReloadOutcome.handoverReloads(askedBy, monitor, coreRunning = isRunning(), reloading = false)) return null
+            } else if (!allowStoppedCore && !isRunning()) {
+                return null
+            }
+            isReloading = true
+            monitor
+        }
+
+    private fun claimHandoverReload(askedBy: NetworkMonitor): Boolean = claimReload(askedBy, allowStoppedCore = false) != null
 
     /**
-     * Restarts the core in place after the upstream network changed: the service, the notification
-     * and the VPN interface all stay up, so nothing of this is visible. PattNG: it runs once
-     * [claimReload] has claimed the reload, and ends it.
+     * Restarts the core in place without dropping the VPN interface or the service. Used by manual restart,
+     * profile changes and recovery so packets wait in the TUN queue instead of leaving directly during the switch.
+     * Returns false only when no running service can take the request; a request during another reload is
+     * remembered and served as soon as that reload ends.
+     */
+    fun restartCoreInPlace(): Boolean {
+        getService() ?: return false
+        if (networkMonitor == null) return false
+        cancelRecovery(resetAttempts = true)
+        val monitor = claimReload(askedBy = null, allowStoppedCore = true)
+        if (monitor == null) {
+            if (isReloading) {
+                pendingRestart = true
+                LogUtil.i(AppConfig.TAG, "StartCore-Manager: restart queued behind the running reload")
+                return true
+            }
+            return false
+        }
+        val previous = currentConfigGuid
+        val selected = runCatching { MmkvManager.getSelectServer() }.getOrNull()
+        val reason = CoreRecoveryPolicy.reloadReason(previous, selected)
+        LogUtil.i(AppConfig.TAG, "StartCore-Manager: in-place restart requested, reason=$reason, guid=$selected")
+        lifecycleScope.launch {
+            reloadCore(monitor, reason, previousGuid = previous)
+        }
+        return true
+    }
+
+    /**
+     * Reloads the core on [askedBy]'s service: network handover, manual restart, profile switch or recovery all
+     * keep the existing VPN interface and service alive. The config is rebuilt on purpose, so outbound server
+     * domains are resolved again on the current network. A failure keeps the TUN up while [CoreRecoveryPolicy]
+     * allows a bounded retry; after the last retry the service stops and reports the failure.
      *
-     * The config is rebuilt on purpose, outbound server domains are resolved while building it and
-     * an address resolved on a network that is gone can be unusable on the new one.
+     * Calls must have won [claimReload]; this method ends the claim.
      *
      * @return True if the core is running again.
      */
-    private fun reloadCore(askedBy: NetworkMonitor): Boolean {
+    private fun reloadCore(
+        askedBy: NetworkMonitor,
+        reason: ReloadReason = ReloadReason.NETWORK_HANDOVER,
+        previousGuid: String? = null,
+    ): Boolean {
         val service = getService() ?: run {
             isReloading = false
             return false
         }
-
+        val failedGuid = runCatching { MmkvManager.getSelectServer() }.getOrNull()
+        var failed = false
         try {
             val tunFd = currentVpnInterface
 
             connectionTestScope.coroutineContext.cancelChildren()
-            LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload start...")
+            LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload start, reason=$reason, guid=$failedGuid")
 
-            coreController.stopLoop()
+            expectedCoreStop = true
+            if (isRunning()) coreController.stopLoop()
+            expectedCoreStop = false
             if (launchCore(service, tunFd, isReload = true, goesOn = { ReloadOutcome.goesOn(askedBy = askedBy, current = networkMonitor) })) {
-                LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload finished")
+                LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload finished, reason=$reason")
+                if (reason != ReloadReason.NETWORK_HANDOVER) {
+                    MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_RUNNING, "")
+                }
             } else {
                 LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload given up, the service was stopped while the configuration was built or the Aether ports were checked")
             }
         } catch (e: Exception) {
+            expectedCoreStop = false
+            failed = true
             val message = e.message?.takeUnless { it.isBlank() } ?: e.javaClass.simpleName
             LogUtil.e(
                 AppConfig.TAG,
-                "StartCore-Manager: ${service.javaClass.simpleName} reload failed: $message, guid=${MmkvManager.getSelectServer()}",
+                "StartCore-Manager: ${service.javaClass.simpleName} reload failed: reason=$reason, $message, guid=$failedGuid",
                 e
             )
             // After a stop the screen has been told of it, and after a new start its state is that start's to report.
             if (networkMonitor === askedBy) {
                 MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, userFacingReason(e))
             }
+            // A bad profile must not take a working connection down when the previous profile is still available.
+            if (reason == ReloadReason.PROFILE_SWITCH) {
+                val selected = runCatching { MmkvManager.getSelectServer() }.getOrNull()
+                if (CoreRecoveryPolicy.shouldRestorePreviousProfile(previousGuid, failedGuid, selected)) {
+                    LogUtil.w(AppConfig.TAG, "StartCore-Manager: restoring previous profile after failed switch, from=$failedGuid to=$previousGuid")
+                    MmkvManager.setSelectServer(previousGuid!!)
+                }
+            }
         } finally {
             isReloading = false
         }
 
-        // No monitor at all means stopped and not started again; a new one belongs to a new start, which owns the cores.
-        return when (ReloadOutcome.of(coreRunning = isRunning(), stoppedMeanwhile = networkMonitor == null)) {
+        val outcome = ReloadOutcome.of(coreRunning = isRunning(), stoppedMeanwhile = networkMonitor == null)
+        val result = when (outcome) {
             ReloadOutcome.KEEP_RUNNING -> true
             ReloadOutcome.STOP_SERVICE -> {
-                stopServiceAfterFailedReload(askedBy)
+                if (failed) {
+                    // Keep the service and TUN alive while bounded recovery tries to bring the core back.
+                    if (!scheduleRecovery(service, askedBy, reason)) {
+                        stopServiceAfterFailedReload(askedBy, StopReason.RECOVERY_EXHAUSTED)
+                    }
+                } else {
+                    stopServiceAfterFailedReload(askedBy, StopReason.RELOAD_FAILURE)
+                }
                 false
             }
 
@@ -580,13 +684,79 @@ object CoreServiceManager {
                 false
             }
         }
+        // Serve a restart requested while this reload was running, such as a quick second profile switch.
+        if (pendingRestart && networkMonitor === askedBy && !isReloading) {
+            pendingRestart = false
+            restartCoreInPlace()
+        }
+        return result
     }
 
     /**
-     * Stops the service once a reload has left Xray stopped; see [ReloadOutcome.STOP_SERVICE]. The
-     * reload runs on a background thread, the stop goes through the service on the main thread.
+     * Schedules the next bounded recovery attempt while the service and VPN interface stay up. Returns false once
+     * the attempts are used up, so the caller stops the service instead of looping forever.
      */
-    private fun stopServiceAfterFailedReload(monitor: NetworkMonitor) {
+    private fun scheduleRecovery(service: Service, monitor: NetworkMonitor, reason: ReloadReason): Boolean {
+        val attempt = recoveryAttempts
+        val delayMs = CoreRecoveryPolicy.delayForAttempt(attempt)
+        val active = networkMonitor === monitor
+        if (!CoreRecoveryPolicy.shouldRecover(attempt, active) || delayMs == null) {
+            LogUtil.e(
+                AppConfig.TAG,
+                "StartCore-Manager: recovery exhausted after $attempt attempt(s), reason=$reason, guid=${MmkvManager.getSelectServer()}"
+            )
+            return false
+        }
+        recoveryAttempts = attempt + 1
+        LogUtil.w(
+            AppConfig.TAG,
+            "StartCore-Manager: scheduling recovery attempt ${attempt + 1}/${CoreRecoveryPolicy.MAX_ATTEMPTS} in ${delayMs}ms, reason=$reason, " +
+                "${service.javaClass.simpleName}, guid=${MmkvManager.getSelectServer()}"
+        )
+        recoveryJob?.cancel()
+        recoveryJob = lifecycleScope.launch {
+            delay(delayMs)
+            if (networkMonitor !== monitor || isRunning()) return@launch
+            val claimed = claimReload(askedBy = null, allowStoppedCore = true) ?: return@launch
+            reloadCore(claimed, ReloadReason.CORE_RECOVERY, previousGuid = currentConfigGuid)
+        }
+        return true
+    }
+
+    private fun cancelRecovery(resetAttempts: Boolean) {
+        recoveryJob?.cancel()
+        recoveryJob = null
+        if (resetAttempts) recoveryAttempts = 0
+    }
+
+    /**
+     * Called from the core's shutdown callback. A shutdown this manager asked for is ignored; any other one is an
+     * unexpected core loss, reported to the UI and recovered in place with bounded attempts while the TUN stays up.
+     */
+    internal fun onCoreShutdownUnexpected() {
+        if (expectedCoreStop || isReloading || coreExitHandled) return
+        val monitor = networkMonitor ?: return
+        val service = getService() ?: return
+        coreExitHandled = true
+        LogUtil.e(
+            AppConfig.TAG,
+            "StartCore-Manager: core stopped unexpectedly, ${service.javaClass.simpleName}, guid=${MmkvManager.getSelectServer()}"
+        )
+        ContextCompat.getMainExecutor(service).execute {
+            if (networkMonitor === monitor) {
+                MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, "")
+            }
+        }
+        if (!scheduleRecovery(service, monitor, ReloadReason.CORE_RECOVERY)) {
+            stopServiceAfterFailedReload(monitor, StopReason.RECOVERY_EXHAUSTED)
+        }
+    }
+
+    /**
+     * Stops the service once a reload has left Xray stopped and no recovery is left; see [ReloadOutcome.STOP_SERVICE].
+     * The reload runs on a background thread, the stop goes through the service on the main thread with [reason].
+     */
+    private fun stopServiceAfterFailedReload(monitor: NetworkMonitor, reason: StopReason) {
         val control = serviceControl?.get() ?: return
         val service = control.getService()
         ContextCompat.getMainExecutor(service).execute {
@@ -594,9 +764,9 @@ object CoreServiceManager {
             if (isRunning() || networkMonitor !== monitor || serviceControl?.get() !== control) return@execute
             LogUtil.e(
                 AppConfig.TAG,
-                "StartCore-Manager: reload left no core running, stopping ${service.javaClass.simpleName}, guid=${MmkvManager.getSelectServer()}"
+                "StartCore-Manager: reload left no core running, stopping ${service.javaClass.simpleName}, reason=$reason, guid=${MmkvManager.getSelectServer()}"
             )
-            control.stopService()
+            control.stopService(reason)
         }
     }
 
@@ -814,6 +984,7 @@ object CoreServiceManager {
          */
         override fun shutdown(): Long {
             LogUtil.i(AppConfig.TAG, "StartCore-Manager: CoreCallback shutdown")
+            CoreServiceManager.onCoreShutdownUnexpected()
             return 0
         }
 
@@ -907,8 +1078,8 @@ object CoreServiceManager {
                 }
 
                 AppConfig.MSG_STATE_STOP -> {
-                    LogUtil.i(AppConfig.TAG, "StartCore-Manager: Stop service")
-                    serviceControl.stopService()
+                    LogUtil.i(AppConfig.TAG, "StartCore-Manager: Stop service by user")
+                    serviceControl.stopService(StopReason.USER)
                 }
 
                 AppConfig.MSG_STATE_RESTART -> {
@@ -917,10 +1088,16 @@ object CoreServiceManager {
                     // daemon before stopping it instead of relying on possibly stale UI state.
                     if (isOrderedBroadcast) resultCode = Activity.RESULT_OK
 
+                    val rebuildTunnel = intent.getStringExtra("content") == LauncherManager.RESTART_CONTENT_REBUILD_TUNNEL
+                    // A restart that only rebuilds the config keeps the VPN interface up. Settings that change the
+                    // interface itself (DNS, IPv6, per-app rules, MTU) still need a full stop and start.
+                    if (!rebuildTunnel && restartCoreInPlace()) {
+                        return
+                    }
                     val pendingResult = goAsync()
                     CoroutineScope(Dispatchers.Default).launch {
                         try {
-                            serviceControl.stopService()
+                            serviceControl.stopService(StopReason.USER)
                             delay(500L)
                             LauncherManager.startService(serviceControl.getService())
                         } finally {
