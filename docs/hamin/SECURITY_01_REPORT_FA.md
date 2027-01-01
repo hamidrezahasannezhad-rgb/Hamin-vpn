@@ -140,3 +140,16 @@ Build:
   - **کار محلی MISSION-05** (`/workspace/work/hamin-dev`، Push نشده): اگر `DiagnosticReport`/`ConnectionDoctor` خروجی لاگ یا متن تشخیصی تولید کنند، باید از `LogSanitizer` استفاده کنند. احتمال تداخل متنی در `AngConfigManager.kt`، `LogcatViewModel.kt`، `Utils.kt` و `strings.xml` وجود دارد.
   - **`release/hamin-2.5.1-xdrive`** و **`hamin/family-qa`**: جد این شاخه هستند، پس تداخلی ندارند؛ اما اگر بعداً روی آن‌ها کامیت جدیدی در `AngConfigManager.kt` یا `HttpUtil.kt` زده شود، هنگام Merge باید دستی حل شود.
   - محدوده Smart Engine کودکس (`hamin/v3/*`)، چرخه Restart، Kill Switch، موتورهای Xray/sing-box، P88، CI، Signing، `versionName`/`versionCode` و `applicationId` **تغییر نکرده‌اند**.
+
+---
+
+### ۷. پیگیری پس از تأیید مالک (Commit‌های `40b6be14` و بعدی)
+
+- **به‌روزرسانی خودکار پس‌زمینه بدون VPN** همان‌طور که تأیید شد باقی ماند (مستقیم دریافت نمی‌کند). رفتار تغییر نکرد؛ فقط تست Regression اضافه شد در `SubscriptionIndexTest`:
+  - `theBackgroundUpdateWithTheVpnOffNeverDownloadsDirectly`: پورت پراکسی محلی بسته (مثل VPN خاموش)، پنل ساختگی روی loopback؛ `updateConfigViaSub(sub)` دقیقاً مثل `SubscriptionUpdateService` ← **0 درخواست** به پنل و `directBlockedIds = [bg]`.
+  - `onlyTheUsersAgreementLetsTheSameUpdateDownloadDirectly` (کنترل): همان شرایط با `allowDirect = true` ← دقیقاً 1 درخواست.
+  - `noBackgroundOrWorkerPathAsksForADirectDownload`: `SubscriptionUpdater` (Worker) و `SubscriptionUpdateService` نه `allowDirect` دارند نه `HttpUtil` صدا می‌زنند؛ تنها `allowDirect = true` کل برنامه در `DirectFetchConsentActivity` است.
+  - آزمون جهش: با تغییر موقت پیش‌فرض `allowDirect` به `true`، تست اول شکست خورد؛ تغییر برگردانده شد و Commit نشد.
+- محدودیت HTTP و بررسی Redirect **بدون تغییر** ماندند.
+- ۹ رشته جدید در همه ۱۲ پوشه زبان (`ar`، `az`، `bn`، `bqi-rIR`، `fa`، `ps`، `pt-rBR`، `pt-rPT`، `ru`، `vi`، `zh-rCN`، `zh-rTW`) با همان آرگومان‌های قالب؛ `Security01TranslationsTest` آن را بررسی می‌کند. ترجمه‌های `bqi-rIR` (بختیاری) و `ps` (پشتو) بهتر است توسط گویشور بومی بازبینی شوند.
+- تداخل با MISSION-05: `SECURITY_01_MISSION05_CONFLICTS_FA.md`. چک‌لیست A73: `SECURITY_01_A73_CHECKLIST_FA.md`.
