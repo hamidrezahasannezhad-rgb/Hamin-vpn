@@ -6,6 +6,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.viewModelScope
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
+import com.v2ray.ang.util.LogSanitizer
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.Dispatchers
@@ -44,13 +45,16 @@ class LogcatViewModel(application: Application) : BaseViewModel(application) {
 
     fun loadLogcat() {
         runLogcat("-d", "-v", "time", "-s", "GoLog,${AppConfig.ANG_PACKAGE},AndroidRuntime,System.err") { lines ->
-            allLogs = lines.asReversed()
+            // HAMIN SECURITY-01: the cores' own lines and crash traces do not pass LogUtil, so everything read is
+            // sanitized here, before it is shown, searched, copied or exported.
+            allLogs = LogSanitizer.sanitizeLines(lines).asReversed()
             applyFilter()
         }
     }
 
     fun copyLogcat() {
-        val all = filteredLogs.value.joinToString("\n")
+        // HAMIN SECURITY-01: Copy Log hands out sanitized text only.
+        val all = LogSanitizer.sanitize(filteredLogs.value.joinToString("\n"))
         Utils.setClipboard(app, all)
         toast(R.string.toast_success)
     }
@@ -87,7 +91,8 @@ class LogcatViewModel(application: Application) : BaseViewModel(application) {
 
     fun shareLogcat(cacheDir: File) {
         viewModelScope.launch(Dispatchers.IO) {
-            val logText = filteredLogs.value.joinToString("\n")
+            // HAMIN SECURITY-01: Export Log writes sanitized text only.
+            val logText = LogSanitizer.sanitize(filteredLogs.value.joinToString("\n"))
 
             try {
                 val shareDir = File(cacheDir, "shared_logs").apply {

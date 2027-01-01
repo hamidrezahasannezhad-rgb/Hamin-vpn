@@ -802,6 +802,58 @@ class SubscriptionIndexTest {
         verify(profiles).removeValuesForKeys(arrayOf("p1", "p2"))
     }
 
+    // ---------- HAMIN SECURITY-01: imports of subscription URLs (synthetic .invalid hosts, nothing is downloaded) ----------
+
+    /** Imports [text] as an import from outside the app does, and the ids the import reported as kept from a direct download. */
+    private fun importText(text: String): Triple<Int, Int, List<String>?> {
+        var blocked: List<String>? = null
+        val result = mockStatic(Log::class.java).use {
+            mockStatic(TextUtils::class.java).use {
+                AngConfigManager.importBatchConfig(text, "", append = false, onDirectBlocked = { blocked = it })
+            }
+        }
+        return Triple(result.first, result.second, blocked)
+    }
+
+    @Test
+    fun anImportedSubscriptionUrlIsStoredOnceAndTheOthersAreLeftAlone() {
+        mainValues["SUB_IDS"] = """["a"]"""
+        val before = JsonUtil.toJson(SubscriptionItem(remarks = "Old", url = "https://old.example.invalid/s", lastUpdated = 5))
+        subValues["a"] = before
+
+        val (profiles, subscriptions, _) = importText("https://new.example.invalid/sub/TEST-TOKEN#New")
+
+        assertEquals(0, profiles)
+        assertEquals(1, subscriptions)
+        val added = subValues.keys.single { it != "a" }
+        val item = JsonUtil.fromJson(subValues.getValue(added), SubscriptionItem::class.java)
+        assertEquals("https://new.example.invalid/sub/TEST-TOKEN#New", item?.url)
+        assertEquals("New", item?.remarks)
+        // The subscription already stored was not updated along with the new one.
+        assertEquals(before, subValues["a"])
+
+        // The same URL again stores nothing.
+        val (_, again, _) = importText("https://new.example.invalid/sub/TEST-TOKEN#New")
+        assertEquals(0, again)
+        assertEquals(2, subValues.size)
+    }
+
+    @Test
+    fun plainHttpToAPublicHostIsNotImportedAsASubscription() {
+        val (profiles, subscriptions, blocked) = importText("http://sub.example.invalid/s?x=127.0.0.1")
+
+        assertEquals(0 to 0, profiles to subscriptions)
+        assertTrue(subValues.isEmpty())
+        assertNull(blocked)
+    }
+
+    @Test
+    fun plainHttpToALoopbackPanelIsStillImported() {
+        val (_, subscriptions, _) = importText("http://127.0.0.1:2096/sub/TEST#Local")
+
+        assertEquals(1, subscriptions)
+    }
+
     companion object {
         private const val LINK = "vless://12345678-1234-1234-1234-1234567890ab@vless.example.com:443?type=tcp&encryption=none#Imported"
 

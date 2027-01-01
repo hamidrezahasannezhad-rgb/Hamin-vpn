@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.shortcut
 
+import com.v2ray.ang.ui.DirectFetchConsentActivity
 import android.content.Intent
 import android.os.Bundle
 import androidx.compose.runtime.Composable
@@ -29,7 +30,10 @@ class ScScannerActivity : HelperBaseComponentActivity() {
     private fun importQRcode() {
         launchQRCodeScanner { scanResult ->
             if (scanResult != null) {
-                val (count, countSub) = AngConfigManager.importBatchConfig(scanResult, "", false)
+                var directBlocked: List<String> = emptyList()
+                val (count, countSub) = AngConfigManager.importBatchConfig(
+                    scanResult, "", false, onDirectBlocked = { directBlocked = it }
+                )
 
                 if (count + countSub > 0) {
                     toastSuccess(R.string.toast_success)
@@ -40,6 +44,8 @@ class ScScannerActivity : HelperBaseComponentActivity() {
                 }
 
                 startActivity(Intent(this, MainActivity::class.java))
+                // HAMIN SECURITY-01: the user decides about a direct download of a subscription the proxy could not get.
+                DirectFetchConsentActivity.request(this, directBlocked)
             }
             finish()
         }

@@ -248,6 +248,13 @@
             android:process=":daemon"
             android:theme="@style/AppThemeDayNight.NoActionBar.Translucent" />
 
+        <!-- HAMIN SECURITY-01: asks before a subscription is downloaded without the VPN; only the app starts it. -->
+        <activity
+            android:name=".ui.DirectFetchConsentActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:theme="@style/AppThemeDayNight.NoActionBar.Translucent" />
+
         <activity
             android:name=".ui.UrlSchemeActivity"
             android:exported="true">

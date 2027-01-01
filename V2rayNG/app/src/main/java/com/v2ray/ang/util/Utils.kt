@@ -12,11 +12,9 @@ import android.webkit.URLUtil
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import com.v2ray.ang.AppConfig
-import com.v2ray.ang.AppConfig.LOOPBACK
 import com.v2ray.ang.BuildConfig
 import java.io.IOException
 import java.net.ServerSocket
-import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
@@ -364,30 +362,14 @@ object Utils {
     /**
      * Check if a string is a valid subscription URL.
      *
+     * HAMIN SECURITY-01: decided on the parsed URI and host by [SubscriptionUrlPolicy]: HTTPS, or HTTP only to a
+     * loopback or private LAN host as written. The old check took any http URL whose text merely contained
+     * "127.0.0.1" anywhere (as in `http://example.com/?x=127.0.0.1`).
+     *
      * @param value The string to check.
      * @return True if the string is a valid subscription URL, false otherwise.
      */
-    fun isValidSubUrl(value: String?): Boolean {
-        if (value.isNullOrEmpty()) return false
-
-        try {
-            if (URLUtil.isHttpsUrl(value)) return true
-            if (URLUtil.isHttpUrl(value)) {
-                if (value.contains(LOOPBACK)) return true
-
-                //Check private ip address
-                val uri = URI(fixIllegalUrl(value))
-                if (isIpAddress(uri.host)) {
-                    AppConfig.PRIVATE_IP_LIST.forEach {
-                        if (isIpInCidr(uri.host, it)) return true
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "Failed to validate subscription URL", e)
-        }
-        return false
-    }
+    fun isValidSubUrl(value: String?): Boolean = SubscriptionUrlPolicy.isAcceptable(value)
 
     /**
      * Flags for registering the app's own broadcast receivers. They are not exported, so only the

@@ -871,4 +871,14 @@
     <string name="action_more">More</string>
     <string name="action_clear">Clear</string>
     <string name="connection_connected_tv">Connected</string>
+    <!-- HAMIN SECURITY-01: confirmation before an import from outside the app, and before a direct download -->
+    <string name="external_import_title">Import from a link?</string>
+    <string name="external_import_message">Another app or a web page asked HAMIN VPN to import:\n\n%1$s\n\nNothing has been downloaded or saved yet. Import only if you trust this source.</string>
+    <string name="external_import_subscriptions">Subscription from:\n%1$s</string>
+    <string name="external_import_profiles">%1$d config(s), servers:\n%2$s</string>
+    <string name="external_import_other">A full configuration file</string>
+    <string name="external_import_confirm">Import</string>
+    <string name="direct_fetch_title">Download without VPN?</string>
+    <string name="direct_fetch_message">These subscriptions could not be downloaded through the VPN (it may not be connected yet):\n\n%1$s\n\nA direct download shows your real IP address to these servers and lets your network see which server you contact. Allow a direct download for this time only?</string>
+    <string name="direct_fetch_confirm">Download directly this time</string>
 </resources>

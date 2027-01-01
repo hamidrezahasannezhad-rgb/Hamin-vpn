@@ -32,8 +32,10 @@ import com.v2ray.ang.fmt.WireguardFmt
 import com.v2ray.ang.util.Base64Util
 import com.v2ray.ang.util.HttpUtil
 import com.v2ray.ang.util.JsonUtil
+import com.v2ray.ang.util.LogSanitizer
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.QRCodeDecoder
+import com.v2ray.ang.util.SubscriptionUrlPolicy
 import com.v2ray.ang.util.Utils
 import okhttp3.Headers
 import java.net.URI
@@ -241,6 +243,40 @@ object AngConfigManager {
     }
 
     /**
+     * HAMIN SECURITY-01: what an import from outside the app (a link, a share) would bring, for the user to confirm
+     * first: the hosts of its subscription URLs and of the servers of its share links. Parses only: no network request
+     * and nothing stored.
+     */
+    fun previewExternalImport(text: String?): ExternalImportPreview {
+        if (text.isNullOrBlank()) return ExternalImportPreview()
+        val decoded = Base64Util.decode(text)
+        val lines = (text.lines() + decoded.lines()).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val subscriptionHosts = LinkedHashSet<String>()
+        var subscriptions = 0
+        val serverHosts = LinkedHashSet<String>()
+        var profiles = 0
+        lines.forEach { line ->
+            if (Utils.isValidSubUrl(line)) {
+                subscriptions++
+                SubscriptionUrlPolicy.displayHost(line)?.let(subscriptionHosts::add)
+            } else {
+                parseConfig(line, "", null)?.let { config ->
+                    profiles++
+                    config.server?.takeIf { it.isNotBlank() }?.let(serverHosts::add)
+                }
+            }
+        }
+        val preview = previewBatchConfig(text, emptySet())
+        return ExternalImportPreview(
+            subscriptionHosts = subscriptionHosts.toList(),
+            subscriptionCount = subscriptions,
+            serverHosts = serverHosts.toList(),
+            profileCount = maxOf(profiles, preview.valid),
+            otherPayload = preview.otherPayload,
+        )
+    }
+
+    /**
      * HAMIN: [text] without the share links [previewBatchConfig] counts as duplicates, for an import that skips them;
      * null when the text is not a plain list of links (then it is imported as is).
      */
@@ -268,9 +304,19 @@ object AngConfigManager {
      * @param server The server string.
      * @param subid The subscription ID.
      * @param append Whether to append the configurations.
+     * @param allowDirect HAMIN SECURITY-01: whether the new subscriptions may be downloaded directly, without the proxy,
+     * when the download through the proxy fails. Off unless the user just agreed to it for this one import.
+     * @param onDirectBlocked HAMIN SECURITY-01: told the ids of the new subscriptions the proxy could not download and
+     * [allowDirect] kept from being downloaded directly, so the screen can ask the user; see DirectFetchConsentActivity.
      * @return A pair containing the number of configurations and subscriptions imported.
      */
-    fun importBatchConfig(server: String?, subid: String, append: Boolean): Pair<Int, Int> {
+    fun importBatchConfig(
+        server: String?,
+        subid: String,
+        append: Boolean,
+        allowDirect: Boolean = false,
+        onDirectBlocked: ((List<String>) -> Unit)? = null,
+    ): Pair<Int, Int> {
         return try {
             var count = parseBatchConfig(Base64Util.decode(server), subid, append)
             if (count <= 0) {
@@ -280,15 +326,18 @@ object AngConfigManager {
                 count = parseCustomConfigServer(server, subid, append)
             }
 
-            var countSub = parseBatchSubscription(server)
-            if (countSub <= 0) {
-                countSub = parseBatchSubscription(Base64Util.decode(server))
+            var newSubs = parseBatchSubscription(server)
+            if (newSubs.isEmpty()) {
+                newSubs = parseBatchSubscription(Base64Util.decode(server))
             }
-            if (countSub > 0) {
-                updateConfigViaSubAll()
+            // HAMIN SECURITY-01: only the subscriptions this import added are downloaded; the others are left as they
+            // are (the old code updated every stored subscription here).
+            if (newSubs.isNotEmpty()) {
+                val result = updateNewSubscriptions(newSubs, allowDirect)
+                if (result.directBlockedIds.isNotEmpty()) onDirectBlocked?.invoke(result.directBlockedIds)
             }
 
-            count to countSub
+            count to newSubs.size
         } catch (e: ProfileStorageException) {
             LogUtil.e(AppConfig.TAG, "Failed to store imported profiles", e)
             0 to 0
@@ -296,30 +345,41 @@ object AngConfigManager {
     }
 
     /**
+     * HAMIN SECURITY-01: downloads the subscriptions of [subIds], as stored now, and only those.
+     */
+    fun updateNewSubscriptions(subIds: List<String>, allowDirect: Boolean): SubscriptionUpdateResult {
+        val wanted = subIds.toSet()
+        return MmkvManager.decodeSubscriptions()
+            .filter { it.guid in wanted }
+            .fold(SubscriptionUpdateResult()) { acc, sub -> acc + updateConfigViaSub(sub, allowDirect) }
+    }
+
+    /**
      * Parses a batch of subscriptions.
      *
      * @param servers The servers string.
-     * @return The number of subscriptions parsed.
+     * @return The ids of the subscriptions stored; a URL already stored is not stored again.
      */
-    private fun parseBatchSubscription(servers: String?): Int {
+    private fun parseBatchSubscription(servers: String?): List<String> {
         try {
             if (servers == null) {
-                return 0
+                return emptyList()
             }
 
-            var count = 0
+            val added = ArrayList<String>()
             servers.lines()
+                .map { it.trim() }
                 .distinct()
                 .forEach { str ->
                     if (Utils.isValidSubUrl(str)) {
-                        count += importUrlAsSubscription(str)
+                        importUrlAsSubscription(str)?.let(added::add)
                     }
                 }
-            return count
+            return added
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to parse batch subscription", e)
         }
-        return 0
+        return emptyList()
     }
 
     /**
@@ -566,11 +626,11 @@ object AngConfigManager {
      *
      * @return Detailed result of the subscription update operation.
      */
-    fun updateConfigViaSubAll(): SubscriptionUpdateResult {
+    fun updateConfigViaSubAll(allowDirect: Boolean = false): SubscriptionUpdateResult {
         return try {
             val subscriptions = MmkvManager.decodeSubscriptions()
             subscriptions.fold(SubscriptionUpdateResult()) { acc, subscription ->
-                acc + updateConfigViaSub(subscription)
+                acc + updateConfigViaSub(subscription, allowDirect)
             }
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to update config via all subscriptions", e)
@@ -582,9 +642,13 @@ object AngConfigManager {
      * Updates the configuration via a subscription.
      *
      * @param it The subscription item.
+     * @param allowDirect HAMIN SECURITY-01: whether a download the proxy failed may be tried again directly, without
+     * the proxy, which shows the subscription server and the network the device's own address. Off by default: only
+     * the user's explicit agreement for this one operation turns it on. Refused, the result lists the subscription in
+     * [SubscriptionUpdateResult.directBlockedIds].
      * @return Subscription update result.
      */
-    fun updateConfigViaSub(it: SubscriptionCache): SubscriptionUpdateResult {
+    fun updateConfigViaSub(it: SubscriptionCache, allowDirect: Boolean = false): SubscriptionUpdateResult {
         try {
             // Check if disabled
             if (!it.subscription.enabled) {
@@ -608,7 +672,9 @@ object AngConfigManager {
                     return SubscriptionUpdateResult(failureCount = 1)
                 }
             }
-            LogUtil.i(AppConfig.TAG, url)
+            // HAMIN SECURITY-01: never the full URL, whose path or query is often the account's token.
+            LogUtil.i(AppConfig.TAG, "Updating subscription from ${LogSanitizer.redactUrl(url)}")
+            val allowInsecureHttp = it.subscription.allowInsecureUrl
             val userAgent = it.subscription.userAgent
             val requestHeaders = it.subscription.requestHeaders
             val proxyUsername = SettingsManager.getSocksUsername()
@@ -635,7 +701,8 @@ object AngConfigManager {
                         timeout = 15000,
                         httpPort = httpPort,
                         proxyUsername = proxyUsername,
-                        proxyPassword = proxyPassword
+                        proxyPassword = proxyPassword,
+                        allowInsecureHttp = allowInsecureHttp
                     ),
                     captureUsageInfo
                 )
@@ -643,13 +710,19 @@ object AngConfigManager {
                 LogUtil.e(AppConfig.ANG_PACKAGE, "Update subscription: proxy not ready or other error", e)
                 ""
             }
+            if (configText.isEmpty() && !allowDirect) {
+                // HAMIN SECURITY-01: no direct download without the user's agreement for this operation.
+                LogUtil.w(AppConfig.TAG, "Update subscription: proxy download failed; direct download not allowed")
+                return SubscriptionUpdateResult(failureCount = 1, directBlockedIds = listOf(it.guid))
+            }
             if (configText.isEmpty()) {
                 configText = try {
                     HttpUtil.getUrlContentWithUserAgent(
                         UrlContentRequest(
                             url = url,
                             userAgent = userAgent,
-                            requestHeaders = requestHeaders
+                            requestHeaders = requestHeaders,
+                            allowInsecureHttp = allowInsecureHttp
                         ),
                         captureUsageInfo
                     )
@@ -738,13 +811,13 @@ object AngConfigManager {
      * Imports a URL as a subscription.
      *
      * @param url The URL.
-     * @return The number of subscriptions imported.
+     * @return The id of the subscription stored, or null when none was (already stored, or refused).
      */
-    private fun importUrlAsSubscription(url: String): Int {
+    private fun importUrlAsSubscription(url: String): String? {
         val subscriptions = MmkvManager.decodeSubscriptions()
         subscriptions.forEach {
             if (it.subscription.url == url) {
-                return 0
+                return null
             }
         }
         val uri = URI(Utils.fixIllegalUrl(url))
@@ -752,7 +825,7 @@ object AngConfigManager {
         subItem.remarks = uri.fragment ?: "import sub"
         subItem.url = url
         // PattNG: stored and listed in one hold of the profile index lock, checked; a refusal is logged there.
-        return if (MmkvManager.tryEncodeSubscription("", subItem) != null) 1 else 0
+        return MmkvManager.tryEncodeSubscription("", subItem)
     }
 
     /** Generates a description for the profile.
@@ -786,4 +859,18 @@ data class ImportPreview(
     val otherPayload: Boolean = false,
 ) {
     val isEmpty: Boolean get() = valid + invalid + duplicates + subscriptions == 0 && !otherPayload
+}
+
+/**
+ * HAMIN SECURITY-01: what an import from outside the app would bring, shown to the user before anything is fetched
+ * or stored; see [AngConfigManager.previewExternalImport].
+ */
+data class ExternalImportPreview(
+    val subscriptionHosts: List<String> = emptyList(),
+    val subscriptionCount: Int = 0,
+    val serverHosts: List<String> = emptyList(),
+    val profileCount: Int = 0,
+    val otherPayload: Boolean = false,
+) {
+    val isEmpty: Boolean get() = subscriptionCount == 0 && profileCount == 0 && !otherPayload
 }

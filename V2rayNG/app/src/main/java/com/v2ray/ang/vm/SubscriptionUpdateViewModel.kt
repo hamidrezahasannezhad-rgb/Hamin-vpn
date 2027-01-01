@@ -1,5 +1,6 @@
 package com.v2ray.ang.vm
 
+import com.v2ray.ang.ui.DirectFetchConsentActivity
 import android.app.Application
 import androidx.lifecycle.viewModelScope
 import com.v2ray.ang.AppConfig
@@ -156,6 +157,9 @@ class SubscriptionUpdateViewModel(
                                 // PattNG: the main screen reloads the configs. Sent from here, the message also goes out
                                 // when the screen closes before the update ends.
                                 if (it.configCount > 0) MessageHelper.sendMsg2UI(app, AppConfig.MSG_SERVERS_CHANGED, "")
+                                // HAMIN SECURITY-01: subscriptions the proxy could not download are downloaded directly
+                                // only if the user says yes, for this update.
+                                DirectFetchConsentActivity.request(app, it.directBlockedIds)
                             }
                         }
                     }

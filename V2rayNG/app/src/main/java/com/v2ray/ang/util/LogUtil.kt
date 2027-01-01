@@ -55,14 +55,14 @@ object LogUtil {
     private fun log(priority: Int, tag: String, message: String, throwable: Throwable? = null) {
         if (!isEnabled(priority)) return
 
-        when {
-            throwable == null -> Log.println(priority, tag, message)
-            priority >= Log.ERROR -> Log.e(tag, message, throwable)
-            priority == Log.WARN -> Log.w(tag, message, throwable)
-            priority == Log.INFO -> Log.i(tag, message, throwable)
-            priority == Log.DEBUG -> Log.d(tag, message, throwable)
-            else -> Log.v(tag, message, throwable)
+        // HAMIN SECURITY-01: every line the app writes goes through the one sanitizer, the message and the stack trace
+        // alike, since an exception message can carry the URL or the link that failed.
+        val text = if (throwable == null) {
+            LogSanitizer.sanitize(message)
+        } else {
+            LogSanitizer.sanitize(message + '\n' + Log.getStackTraceString(throwable))
         }
+        Log.println(priority, tag, text)
     }
 
     fun d(tag: String = AppConfig.TAG, message: String) = log(Log.DEBUG, tag, message)

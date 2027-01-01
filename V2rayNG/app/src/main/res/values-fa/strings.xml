@@ -858,4 +858,14 @@
     <string name="action_more">بیشتر</string>
     <string name="action_clear">پاک کردن</string>
     <string name="connection_connected_tv">متصل است</string>
+    <!-- HAMIN SECURITY-01: تأیید پیش از ورود از بیرون برنامه و پیش از دریافت مستقیم -->
+    <string name="external_import_title">وارد کردن از لینک خارجی؟</string>
+    <string name="external_import_message">یک برنامه یا صفحه وب از هامین وی‌پی‌ان خواسته این را وارد کند:\n\n%1$s\n\nهنوز چیزی دریافت یا ذخیره نشده است. فقط اگر به این منبع اعتماد دارید وارد کنید.</string>
+    <string name="external_import_subscriptions">اشتراک از:\n%1$s</string>
+    <string name="external_import_profiles">%1$d کانفیگ، سرورها:\n%2$s</string>
+    <string name="external_import_other">یک فایل کانفیگ کامل</string>
+    <string name="external_import_confirm">وارد کن</string>
+    <string name="direct_fetch_title">دریافت بدون VPN؟</string>
+    <string name="direct_fetch_message">این اشتراک‌ها از طریق VPN دریافت نشدند (شاید VPN هنوز وصل نیست):\n\n%1$s\n\nدریافت مستقیم، IP واقعی شما را به این سرورها نشان می‌دهد و شبکه شما می‌بیند به کدام سرور وصل می‌شوید. فقط برای همین یک بار دریافت مستقیم مجاز شود؟</string>
+    <string name="direct_fetch_confirm">فقط این بار مستقیم دریافت کن</string>
 </resources>

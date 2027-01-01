@@ -1,5 +1,6 @@
 package com.v2ray.ang.vm
 
+import com.v2ray.ang.ui.DirectFetchConsentActivity
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -191,7 +192,12 @@ class MainRepository(
         server: String?,
         subscriptionId: String,
         updateUI: Boolean
-    ): Pair<Int, Int> = AngConfigManager.importBatchConfig(server, subscriptionId, updateUI)
+    ): Pair<Int, Int> = AngConfigManager.importBatchConfig(
+        server, subscriptionId, updateUI,
+        // HAMIN SECURITY-01: a new subscription the proxy could not download is downloaded directly only if the user
+        // says yes for this import.
+        onDirectBlocked = { DirectFetchConsentActivity.request(app, it) }
+    )
 
     override fun shareNonCustomConfigsToClipboard(guids: List<String>): Int =
         AngConfigManager.shareNonCustomConfigsToClipboard(app, guids)

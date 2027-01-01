@@ -156,13 +156,18 @@ object HttpUtil {
     ): String {
         var currentUrl = request.url
         var redirects = 0
-        val maxRedirects = 3
+        // HAMIN SECURITY-01: one request plus at most MAX_REDIRECTS redirects, each checked by the policy.
+        val maxRequests = SubscriptionUrlPolicy.MAX_REDIRECTS + 1
+
+        // HAMIN SECURITY-01: the first URL passes the subscription policy before anything is sent.
+        (SubscriptionUrlPolicy.evaluate(request.url, request.allowInsecureHttp) as? SubscriptionUrlPolicy.Verdict.Rejected)
+            ?.let { throw IOException("Subscription URL refused: ${it.reason}") }
 
         // Store origin
         val originalUrl = requireNotNull(request.url).toHttpUrl()
         val headersMap = JsonUtil.parseHeadersToMap(request.requestHeaders)
 
-        while (redirects++ < maxRedirects) {
+        while (redirects++ < maxRequests) {
             if (currentUrl == null) continue
             val client = buildOkHttpClient(request.timeout, request.httpPort, request.proxyUsername, request.proxyPassword, followRedirects = false)
             val finalUserAgent = if (request.userAgent.isNullOrBlank()) {
@@ -206,6 +211,14 @@ object HttpUtil {
 
                         if (targetUrl.isHttps && !nextUrl.isHttps) {
                             throw IOException("HTTPS to HTTP redirect is not allowed")
+                        }
+                        // HAMIN SECURITY-01: every redirect passes the same policy as the first URL, and may not hand
+                        // a public host's request to a loopback or private LAN host.
+                        val hop = SubscriptionUrlPolicy.checkRedirect(
+                            currentUrl, nextUrl.toString(), redirects, request.allowInsecureHttp
+                        )
+                        if (hop is SubscriptionUrlPolicy.Verdict.Rejected) {
+                            throw IOException("Redirect refused: ${hop.reason}")
                         }
 
                         currentUrl = nextUrl.toString()
