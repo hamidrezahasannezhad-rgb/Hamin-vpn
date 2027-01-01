@@ -22,6 +22,8 @@ import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 
 object LauncherManager {
+    /** Broadcast restart content that asks for a full stop and start so the VPN interface is rebuilt. */
+    const val RESTART_CONTENT_REBUILD_TUNNEL = "rebuild_tunnel"
 
     fun startServiceFromToggle(context: Context): Boolean {
         if (MmkvManager.getSelectServer().isNullOrEmpty()) {
@@ -58,9 +60,17 @@ object LauncherManager {
         MessageHelper.sendMsg2Service(context, AppConfig.MSG_STATE_STOP, "")
     }
 
-    /** Restarts the active daemon without starting a stopped service. */
-    fun restartService(context: Context) {
-        MessageHelper.sendMsg2Service(context, AppConfig.MSG_STATE_RESTART, "")
+    /**
+     * Restarts the active daemon without starting a stopped service. The config is rebuilt in place while the VPN
+     * interface stays up; [rebuildTunnel] asks for a full stop and start when a setting changes the interface
+     * itself (DNS, IPv6, per-app rules, MTU) and Android must build it again.
+     */
+    fun restartService(context: Context, rebuildTunnel: Boolean = false) {
+        MessageHelper.sendMsg2Service(
+            context,
+            AppConfig.MSG_STATE_RESTART,
+            if (rebuildTunnel) RESTART_CONTENT_REBUILD_TUNNEL else "",
+        )
     }
 
     /** Restarts the active daemon, or delegates to the caller's permission-aware start flow. */

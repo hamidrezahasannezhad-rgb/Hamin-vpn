@@ -16,6 +16,9 @@ import com.v2ray.ang.BuildConfig
 import com.v2ray.ang.contracts.ServiceControl
 import com.v2ray.ang.contracts.Tun2SocksControl
 import com.v2ray.ang.core.CoreServiceManager
+import com.v2ray.ang.core.StopReason
+import com.v2ray.ang.core.VpnKillSwitchState
+import com.v2ray.ang.core.VpnKillSwitchStateStore
 import com.v2ray.ang.handler.AppLocaleManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.NotificationManager
@@ -37,6 +40,7 @@ class CoreVpnService : VpnService(), ServiceControl {
     override fun onCreate() {
         super.onCreate()
         LogUtil.i(AppConfig.TAG, "StartCore-VPN: Service created")
+        VpnKillSwitchStateStore.clear()
         val policy = StrictMode.ThreadPolicy.Builder().permitAll().build()
         StrictMode.setThreadPolicy(policy)
         CoreServiceManager.serviceControl = SoftReference(this)
@@ -44,7 +48,7 @@ class CoreVpnService : VpnService(), ServiceControl {
 
     override fun onRevoke() {
         LogUtil.w(AppConfig.TAG, "StartCore-VPN: Permission revoked")
-        stopAllService()
+        stopAllService(true, StopReason.PERMISSION_REVOKED)
     }
 
 //    override fun onLowMemory() {
@@ -63,7 +67,7 @@ class CoreVpnService : VpnService(), ServiceControl {
             // The interface is not all that would outlive the service then: tun2socks, Xray and the
             // Aether core run on in this process, as the other two services stop them in onDestroy.
             // The service is going down already, so this is the teardown without stopSelf().
-            stopAllService(isForced = false)
+            stopAllService(isForced = false, reason = StopReason.SYSTEM)
             try {
                 if (::mInterface.isInitialized) {
                     mInterface.close()
@@ -74,6 +78,7 @@ class CoreVpnService : VpnService(), ServiceControl {
             }
         }
 
+        VpnKillSwitchStateStore.clear()
         unlockStart()
         NotificationManager.cancelNotification()
     }
@@ -112,7 +117,7 @@ class CoreVpnService : VpnService(), ServiceControl {
         }
         if (!CoreServiceManager.startCoreLoop(mInterface)) {
             LogUtil.e(AppConfig.TAG, "StartCore-VPN: Failed to start core loop")
-            stopAllService()
+            stopAllService(true, StopReason.START_FAILURE)
             return
         }
         // tun2socks sets itself up on its own thread while Xray starts and ends without a word when
@@ -127,7 +132,11 @@ class CoreVpnService : VpnService(), ServiceControl {
     }
 
     override fun stopService() {
-        stopAllService(true)
+        stopAllService(true, StopReason.USER)
+    }
+
+    override fun stopService(reason: StopReason) {
+        stopAllService(true, reason)
     }
 
     override fun vpnProtect(socket: Int): Boolean {
@@ -174,7 +183,7 @@ class CoreVpnService : VpnService(), ServiceControl {
     private fun failTun2Socks(what: String) {
         LogUtil.e(AppConfig.TAG, "StartCore-VPN: tun2socks $what, stopping the service, guid=${MmkvManager.getSelectServer()}")
         MessageHelper.sendMsg2UI(this, AppConfig.MSG_STATE_START_FAILURE, "")
-        stopAllService()
+        stopAllService(true, StopReason.START_FAILURE)
     }
 
     /**
@@ -212,12 +221,34 @@ class CoreVpnService : VpnService(), ServiceControl {
                 LogUtil.w(AppConfig.TAG, "StartCore-VPN: establishing the VPN interface with IPv6 failed, trying without IPv6, guid=${MmkvManager.getSelectServer()}", e)
             }
             isRunning = true
+            publishKillSwitchState()
             return true
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "StartCore-VPN: setting up the VPN interface failed, guid=${MmkvManager.getSelectServer()}", e)
-            stopAllService()
+            stopAllService(true, StopReason.START_FAILURE)
         }
         return false
+    }
+
+    /**
+     * Publishes what Android actually reports for Always-on VPN and lockdown ("Block connections without VPN").
+     * A connected VPN alone is not a kill switch, so only the platform flags set [VpnKillSwitchState.killSwitchEnabled].
+     */
+    private fun publishKillSwitchState() {
+        if (!isRunning || !::mInterface.isInitialized) {
+            VpnKillSwitchStateStore.clear()
+            return
+        }
+        val state = VpnKillSwitchState.fromPlatform(
+            alwaysOn = runCatching { isAlwaysOn }.getOrDefault(false),
+            lockdown = runCatching { isLockdownEnabled }.getOrDefault(false),
+            tunnelUp = true,
+        )
+        VpnKillSwitchStateStore.update(state)
+        LogUtil.i(
+            AppConfig.TAG,
+            "StartCore-VPN: kill switch state alwaysOn=${state.alwaysOn}, lockdown=${state.lockdown}, verified=${state.verified}, guid=${MmkvManager.getSelectServer()}"
+        )
     }
 
     /**
@@ -353,20 +384,21 @@ class CoreVpnService : VpnService(), ServiceControl {
         return Tun2SocksControl.startMayGoOn(tun2SocksService) { it.startTun2Socks() }
     }
 
-    private fun stopAllService(isForced: Boolean = true) {
+    private fun stopAllService(isForced: Boolean = true, reason: StopReason = StopReason.USER) {
 //        val configName = defaultDPreference.getPrefString(PREF_CURR_CONFIG_GUID, "")
 //        val emptyInfo = VpnNetworkInfo()
 //        val info = loadVpnNetworkInfo(configName, emptyInfo)!! + (lastNetworkInfo ?: emptyInfo)
 //        saveVpnNetworkInfo(configName, info)
         unlockStart()
         isRunning = false
+        VpnKillSwitchStateStore.clear()
 
         tun2SocksService?.stopTun2Socks()
         tun2SocksService = null
 
         RootLanSharing.stopClientSharing(this)
 
-        CoreServiceManager.stopCoreLoop()
+        CoreServiceManager.stopCoreLoop(reason)
 
         if (isForced) {
             //stopSelf has to be called ahead of mInterface.close(). otherwise v2ray core cannot be stooped

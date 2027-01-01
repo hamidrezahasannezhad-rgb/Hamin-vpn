@@ -2,8 +2,8 @@ package com.v2ray.ang.hamin.v3.engine
 
 import android.content.Context
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.core.VpnKillSwitchStateStore
 import com.v2ray.ang.handler.MmkvManager
-import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.hamin.v3.auto.AutoActions
 import com.v2ray.ang.hamin.v3.auto.AutoCandidate
 import com.v2ray.ang.hamin.v3.health.JitterEstimator
@@ -41,7 +41,9 @@ class AndroidEngineAutoActions(
             else -> PerAppMode.ALLOW_SELECTED
         }
         return RoutingPolicy(
-            killSwitchEnabled = runCatching { SettingsManager.isVpnMode() }.getOrDefault(false),
+            // Only Android's verified lockdown (Block connections without VPN) is a kill switch. VPN mode or a
+            // connected VPN alone is not one, so automation never claims protection the system does not confirm.
+            killSwitchEnabled = VpnKillSwitchStateStore.current().killSwitchEnabled,
             perAppMode = mode,
             allowedPackages = if (mode == PerAppMode.ALLOW_SELECTED) packages else emptySet(),
             blockedPackages = if (mode == PerAppMode.BYPASS_SELECTED) packages else emptySet(),

@@ -21,6 +21,13 @@ interface ServiceControl {
     fun stopService()
 
     /**
+     * Stops the service for [reason]. A manual stop closes the tunnel; an unexpected loss is handled by the
+     * owning service so that a VPN interface stays up during bounded recovery. Modes without a tunnel ignore
+     * the distinction and keep [stopService].
+     */
+    fun stopService(reason: com.v2ray.ang.core.StopReason) = stopService()
+
+    /**
      * Protects the VPN socket.
      * @param socket The socket to protect.
      * @return True if the socket is protected, false otherwise.
