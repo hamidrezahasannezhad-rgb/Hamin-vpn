@@ -856,4 +856,14 @@
     <string name="action_more">Thêm</string>
     <string name="action_clear">Xoá</string>
     <string name="connection_connected_tv">Đã kết nối</string>
+    <!-- HAMIN SECURITY-01 -->
+    <string name="external_import_title">Nhập từ liên kết?</string>
+    <string name="external_import_message">Một ứng dụng khác hoặc một trang web đã yêu cầu HAMIN VPN nhập:\n\n%1$s\n\nChưa có gì được tải xuống hoặc lưu. Chỉ nhập nếu bạn tin tưởng nguồn này.</string>
+    <string name="external_import_subscriptions">Gói đăng ký từ:\n%1$s</string>
+    <string name="external_import_profiles">%1$d cấu hình, máy chủ:\n%2$s</string>
+    <string name="external_import_other">Một tệp cấu hình đầy đủ</string>
+    <string name="external_import_confirm">Nhập</string>
+    <string name="direct_fetch_title">Tải xuống không qua VPN?</string>
+    <string name="direct_fetch_message">Không thể tải các gói đăng ký này qua VPN (có thể VPN chưa được kết nối):\n\n%1$s\n\nTải trực tiếp sẽ để lộ địa chỉ IP thật của bạn với các máy chủ này và cho mạng của bạn thấy bạn kết nối tới máy chủ nào. Chỉ cho phép tải trực tiếp lần này?</string>
+    <string name="direct_fetch_confirm">Chỉ tải trực tiếp lần này</string>
 </resources>

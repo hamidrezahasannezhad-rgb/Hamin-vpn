@@ -858,4 +858,14 @@
     <string name="action_more">আরও</string>
     <string name="action_clear">সাফ করুন</string>
     <string name="connection_connected_tv">সংযুক্ত</string>
+    <!-- HAMIN SECURITY-01 -->
+    <string name="external_import_title">লিংক থেকে আমদানি করবেন?</string>
+    <string name="external_import_message">অন্য একটি অ্যাপ বা ওয়েব পেজ HAMIN VPN-কে এটি আমদানি করতে বলেছে:\n\n%1$s\n\nএখনও কিছু ডাউনলোড বা সংরক্ষণ করা হয়নি। শুধু এই উৎসকে বিশ্বাস করলে আমদানি করুন।</string>
+    <string name="external_import_subscriptions">সাবস্ক্রিপশনের উৎস:\n%1$s</string>
+    <string name="external_import_profiles">%1$dটি কনফিগ, সার্ভার:\n%2$s</string>
+    <string name="external_import_other">একটি সম্পূর্ণ কনফিগারেশন ফাইল</string>
+    <string name="external_import_confirm">আমদানি করুন</string>
+    <string name="direct_fetch_title">VPN ছাড়া ডাউনলোড করবেন?</string>
+    <string name="direct_fetch_message">এই সাবস্ক্রিপশনগুলো VPN-এর মাধ্যমে ডাউনলোড করা যায়নি (হয়তো VPN এখনও সংযুক্ত নয়):\n\n%1$s\n\nসরাসরি ডাউনলোড করলে এই সার্ভারগুলো আপনার আসল IP ঠিকানা দেখতে পাবে এবং আপনার নেটওয়ার্ক দেখতে পাবে আপনি কোন সার্ভারে যোগাযোগ করছেন। শুধু এইবারের জন্য সরাসরি ডাউনলোডের অনুমতি দেবেন?</string>
+    <string name="direct_fetch_confirm">শুধু এইবার সরাসরি ডাউনলোড করুন</string>
 </resources>

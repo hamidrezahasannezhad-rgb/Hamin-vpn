@@ -862,4 +862,14 @@
     <string name="action_more">Ещё</string>
     <string name="action_clear">Очистить</string>
     <string name="connection_connected_tv">Соединено</string>
+    <!-- HAMIN SECURITY-01 -->
+    <string name="external_import_title">Импортировать по ссылке?</string>
+    <string name="external_import_message">Другое приложение или веб-страница попросили HAMIN VPN импортировать:\n\n%1$s\n\nПока ничего не загружено и не сохранено. Импортируйте, только если доверяете этому источнику.</string>
+    <string name="external_import_subscriptions">Подписка с:\n%1$s</string>
+    <string name="external_import_profiles">Конфигураций: %1$d, серверы:\n%2$s</string>
+    <string name="external_import_other">Полный файл конфигурации</string>
+    <string name="external_import_confirm">Импортировать</string>
+    <string name="direct_fetch_title">Загрузить без VPN?</string>
+    <string name="direct_fetch_message">Не удалось загрузить эти подписки через VPN (возможно, VPN ещё не подключён):\n\n%1$s\n\nПрямая загрузка раскрывает этим серверам ваш реальный IP-адрес, а ваша сеть видит, к какому серверу вы обращаетесь. Разрешить прямую загрузку только в этот раз?</string>
+    <string name="direct_fetch_confirm">Загрузить напрямую только сейчас</string>
 </resources>

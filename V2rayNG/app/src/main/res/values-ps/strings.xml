@@ -769,4 +769,14 @@
     <string name="action_more">نور</string>
     <string name="action_clear">پاکول</string>
     <string name="connection_connected_tv">وصل دی</string>
+    <!-- HAMIN SECURITY-01 -->
+    <string name="external_import_title">له بهرني لینک څخه واردول؟</string>
+    <string name="external_import_message">بل اپلیکیشن یا ویب پاڼې له HAMIN VPN غوښتي چې دا وارد کړي:\n\n%1$s\n\nتر اوسه هیڅ شی نه دی ښکته شوی او نه خوندي شوی. یوازې هغه وخت یې وارد کړئ چې په دې سرچینې باور لرئ.</string>
+    <string name="external_import_subscriptions">ګډون له:\n%1$s</string>
+    <string name="external_import_profiles">%1$d کانفیګ، سرورونه:\n%2$s</string>
+    <string name="external_import_other">یو بشپړ کانفیګ فایل</string>
+    <string name="external_import_confirm">وارد یې کړه</string>
+    <string name="direct_fetch_title">له VPN پرته ښکته کول؟</string>
+    <string name="direct_fetch_message">دا ګډونونه د VPN له لارې ښکته نشول (ښايي VPN لا وصل نه وي):\n\n%1$s\n\nمستقیم ښکته کول ستاسو اصلي IP پته دې سرورونو ته ښيي او ستاسو شبکه ویني چې له کوم سرور سره اړیکه نیسئ. یوازې د همدې یو ځل لپاره مستقیم ښکته کول اجازه ولري؟</string>
+    <string name="direct_fetch_confirm">یوازې دا ځل مستقیم ښکته کړه</string>
 </resources>

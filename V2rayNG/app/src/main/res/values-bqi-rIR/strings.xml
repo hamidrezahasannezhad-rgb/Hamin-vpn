@@ -858,4 +858,14 @@
     <string name="action_more">قلوه</string>
     <string name="action_clear">روفتن</string>
     <string name="connection_connected_tv">منپیز هڌ</string>
+    <!-- HAMIN SECURITY-01 -->
+    <string name="external_import_title">ٱووردن ز لینک بیرۊنی؟</string>
+    <string name="external_import_message">یه برنومه یا بلگه وب ز HAMIN VPN خاسته که ای ن بیاره:\n\n%1$s\n\nهنی چیزی دانلود یا ذخیره نوابیه. تینا ٱر و ای سرچشمه باور داری بیارش.</string>
+    <string name="external_import_subscriptions">اشتراک ز:\n%1$s</string>
+    <string name="external_import_profiles">%1$d کانفیگ، سرورا:\n%2$s</string>
+    <string name="external_import_other">یه فایل کانفیگ کامل</string>
+    <string name="external_import_confirm">بیار</string>
+    <string name="direct_fetch_title">دانلود بی VPN؟</string>
+    <string name="direct_fetch_message">ای اشتراکا ز ری VPN دانلود نوابین (بلکم VPN هنی منپیز نیڌ):\n\n%1$s\n\nدانلود موستقیم IP راستکی ایسا و ای سرورا نشون می‌ده و شبکه ایسا مینه و کوم سرور منپیز موئی. تینا سی همی یه دفه دانلود موستقیم بۊ؟</string>
+    <string name="direct_fetch_confirm">تینا ای دفه موستقیم دانلود کو</string>
 </resources>

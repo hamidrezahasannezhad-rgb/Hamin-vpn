@@ -857,4 +857,14 @@
     <string name="action_back">Voltar</string>
     <string name="action_more">Mais</string>
     <string name="action_clear">Limpar</string>
+    <!-- HAMIN SECURITY-01 -->
+    <string name="external_import_title">Importar a partir de uma ligação?</string>
+    <string name="external_import_message">Outra aplicação ou uma página web pediu ao HAMIN VPN para importar:\n\n%1$s\n\nAinda nada foi transferido nem guardado. Importe apenas se confiar nesta origem.</string>
+    <string name="external_import_subscriptions">Subscrição de:\n%1$s</string>
+    <string name="external_import_profiles">%1$d configuração(ões), servidores:\n%2$s</string>
+    <string name="external_import_other">Um ficheiro de configuração completo</string>
+    <string name="external_import_confirm">Importar</string>
+    <string name="direct_fetch_title">Transferir sem VPN?</string>
+    <string name="direct_fetch_message">Não foi possível transferir estas subscrições através da VPN (pode ainda não estar ligada):\n\n%1$s\n\nUma transferência direta mostra o seu endereço IP real a estes servidores e permite que a sua rede veja a que servidor se liga. Permitir a transferência direta apenas desta vez?</string>
+    <string name="direct_fetch_confirm">Transferir diretamente só desta vez</string>
 </resources>

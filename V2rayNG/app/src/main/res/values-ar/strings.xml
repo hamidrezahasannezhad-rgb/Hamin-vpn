@@ -866,4 +866,14 @@
     <string name="action_more">المزيد</string>
     <string name="action_clear">مسح</string>
     <string name="connection_connected_tv">متصل</string>
+    <!-- HAMIN SECURITY-01 -->
+    <string name="external_import_title">استيراد من رابط؟</string>
+    <string name="external_import_message">طلب تطبيق آخر أو صفحة ويب من HAMIN VPN استيراد ما يلي:\n\n%1$s\n\nلم يتم تنزيل أو حفظ أي شيء بعد. استورد فقط إذا كنت تثق بهذا المصدر.</string>
+    <string name="external_import_subscriptions">اشتراك من:\n%1$s</string>
+    <string name="external_import_profiles">%1$d تكوين، الخوادم:\n%2$s</string>
+    <string name="external_import_other">ملف تكوين كامل</string>
+    <string name="external_import_confirm">استيراد</string>
+    <string name="direct_fetch_title">تنزيل بدون VPN؟</string>
+    <string name="direct_fetch_message">تعذّر تنزيل هذه الاشتراكات عبر VPN (ربما لم يتصل بعد):\n\n%1$s\n\nالتنزيل المباشر يكشف عنوان IP الحقيقي لهذه الخوادم ويتيح لشبكتك معرفة الخادم الذي تتصل به. هل تسمح بالتنزيل المباشر لهذه المرة فقط؟</string>
+    <string name="direct_fetch_confirm">نزّل مباشرة هذه المرة فقط</string>
 </resources>

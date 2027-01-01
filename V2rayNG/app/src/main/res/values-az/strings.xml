@@ -859,4 +859,14 @@
     <string name="action_more">Daha çox</string>
     <string name="action_clear">Təmizlə</string>
     <string name="connection_connected_tv">Qoşuldu</string>
+    <!-- HAMIN SECURITY-01 -->
+    <string name="external_import_title">Keçiddən idxal edilsin?</string>
+    <string name="external_import_message">Başqa tətbiq və ya veb səhifə HAMIN VPN-dən bunu idxal etməyi istədi:\n\n%1$s\n\nHələ heç nə endirilməyib və saxlanmayıb. Yalnız bu mənbəyə etibar edirsinizsə idxal edin.</string>
+    <string name="external_import_subscriptions">Abunəlik mənbəyi:\n%1$s</string>
+    <string name="external_import_profiles">%1$d konfiqurasiya, serverlər:\n%2$s</string>
+    <string name="external_import_other">Tam konfiqurasiya faylı</string>
+    <string name="external_import_confirm">İdxal et</string>
+    <string name="direct_fetch_title">VPN olmadan endirilsin?</string>
+    <string name="direct_fetch_message">Bu abunəliklər VPN vasitəsilə endirilə bilmədi (VPN hələ qoşulmamış ola bilər):\n\n%1$s\n\nBirbaşa endirmə real IP ünvanınızı bu serverlərə göstərir və şəbəkəniz hansı serverə qoşulduğunuzu görür. Birbaşa endirməyə yalnız bu dəfə icazə verilsin?</string>
+    <string name="direct_fetch_confirm">Yalnız bu dəfə birbaşa endir</string>
 </resources>

@@ -857,4 +857,14 @@
     <string name="action_back">Voltar</string>
     <string name="action_more">Mais</string>
     <string name="action_clear">Limpar</string>
+    <!-- HAMIN SECURITY-01 -->
+    <string name="external_import_title">Importar de um link?</string>
+    <string name="external_import_message">Outro app ou uma página da web pediu ao HAMIN VPN para importar:\n\n%1$s\n\nNada foi baixado ou salvo ainda. Importe somente se você confia nesta fonte.</string>
+    <string name="external_import_subscriptions">Assinatura de:\n%1$s</string>
+    <string name="external_import_profiles">%1$d configuração(ões), servidores:\n%2$s</string>
+    <string name="external_import_other">Um arquivo de configuração completo</string>
+    <string name="external_import_confirm">Importar</string>
+    <string name="direct_fetch_title">Baixar sem VPN?</string>
+    <string name="direct_fetch_message">Não foi possível baixar estas assinaturas pela VPN (talvez ela ainda não esteja conectada):\n\n%1$s\n\nO download direto mostra seu endereço IP real a esses servidores e permite que sua rede veja com qual servidor você se conecta. Permitir o download direto somente desta vez?</string>
+    <string name="direct_fetch_confirm">Baixar diretamente só desta vez</string>
 </resources>

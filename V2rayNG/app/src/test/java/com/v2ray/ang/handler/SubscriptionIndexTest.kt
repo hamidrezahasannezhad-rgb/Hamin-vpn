@@ -3,7 +3,11 @@ package com.v2ray.ang.handler
 import android.text.TextUtils
 import android.util.Log
 import com.tencent.mmkv.MMKV
+import com.sun.net.httpserver.HttpServer
+import com.v2ray.ang.AppConfig
 import com.v2ray.ang.AppConfig.DEFAULT_SUBSCRIPTION_ID
+import com.v2ray.ang.dto.SubscriptionUpdateResult
+import com.v2ray.ang.dto.entities.SubscriptionCache
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.dto.entities.ServerAffiliationInfo
 import com.v2ray.ang.dto.entities.SubscriptionItem
@@ -33,6 +37,11 @@ import org.mockito.kotlin.reset
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
+import java.io.File
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.util.concurrent.atomic.AtomicInteger
 
 class SubscriptionIndexTest {
     private val mainValues = mutableMapOf<String, String>()
@@ -852,6 +861,113 @@ class SubscriptionIndexTest {
         val (_, subscriptions, _) = importText("http://127.0.0.1:2096/sub/TEST#Local")
 
         assertEquals(1, subscriptions)
+    }
+
+    // ---------- HAMIN SECURITY-01: background updates never fall back to a direct download ----------
+
+    /**
+     * Updates a subscription served by a synthetic panel on this machine's loopback while the local proxy port is closed,
+     * as with the VPN off, and how many requests reached the panel directly, past the proxy.
+     */
+    private fun updateWithTheProxyDown(allowDirect: Boolean?): Pair<SubscriptionUpdateResult, Int> {
+        val directHits = AtomicInteger()
+        val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+        server.createContext("/sub/") { exchange ->
+            directHits.incrementAndGet()
+            val body = LINK.toByteArray()
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.start()
+        // A port nothing listens on stands for the local proxy of a VPN that is not running.
+        val closedProxyPort = ServerSocket(0, 0, InetAddress.getLoopbackAddress()).use { it.localPort }
+        whenever(settings.decodeString(AppConfig.PREF_SOCKS_PORT)).thenReturn(closedProxyPort.toString())
+        try {
+            val item = SubscriptionItem(remarks = "Background", url = "http://127.0.0.1:${server.address.port}/sub/TEST-TOKEN")
+            mainValues["SUB_IDS"] = """["bg"]"""
+            subValues["bg"] = JsonUtil.toJson(item)
+            whenever(profiles.encode(any<String>(), any<String>())).thenAnswer {
+                profileValues[it.getArgument(0)] = it.getArgument(1)
+                true
+            }
+            val sub = SubscriptionCache("bg", item)
+            val result = withWebUrlPattern { mockStatic(Log::class.java).use {
+                mockStatic(TextUtils::class.java).use { text ->
+                    text.`when`<Boolean> { TextUtils.isEmpty(ArgumentMatchers.any()) }.thenAnswer {
+                        (it.getArgument<CharSequence?>(0)).isNullOrEmpty()
+                    }
+                    // null: the call exactly as SubscriptionUpdateService makes it, with no allowDirect argument.
+                    if (allowDirect == null) AngConfigManager.updateConfigViaSub(sub)
+                    else AngConfigManager.updateConfigViaSub(sub, allowDirect)
+                }
+            } }
+            return result to directHits.get()
+        } finally {
+            whenever(settings.decodeString(AppConfig.PREF_SOCKS_PORT)).thenReturn(null)
+            server.stop(0)
+        }
+    }
+
+    /**
+     * Runs [work] with android.util.Patterns.WEB_URL set, which the JVM's stub of the Android library leaves null and
+     * Utils.isValidUrl reads first; put back to null after. Through sun.misc.Unsafe, found by name, since the field is
+     * static final and the Android classpath the tests compile against does not have that class.
+     */
+    private fun <T> withWebUrlPattern(work: () -> T): T {
+        val unsafeClass = Class.forName("sun.misc.Unsafe")
+        val unsafe = unsafeClass.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        val field = android.util.Patterns::class.java.getField("WEB_URL")
+        val base = unsafeClass.getMethod("staticFieldBase", java.lang.reflect.Field::class.java).invoke(unsafe, field)
+        val offset = unsafeClass.getMethod("staticFieldOffset", java.lang.reflect.Field::class.java).invoke(unsafe, field) as Long
+        val put = unsafeClass.getMethod("putObject", Any::class.java, Long::class.javaPrimitiveType, Any::class.java)
+        put.invoke(unsafe, base, offset, java.util.regex.Pattern.compile("https?://\\S+"))
+        try {
+            return work()
+        } finally {
+            put.invoke(unsafe, base, offset, null)
+        }
+    }
+
+    @Test
+    fun theBackgroundUpdateWithTheVpnOffNeverDownloadsDirectly() {
+        val (result, directHits) = updateWithTheProxyDown(allowDirect = null)
+
+        assertEquals(0, directHits, "the subscription server must not be reached without the proxy")
+        assertEquals(listOf("bg"), result.directBlockedIds)
+        assertEquals(1, result.failureCount)
+        assertEquals(0, result.configCount)
+    }
+
+    @Test
+    fun onlyTheUsersAgreementLetsTheSameUpdateDownloadDirectly() {
+        // The control: the same panel and the same closed proxy port do reach the panel once direct is allowed, so the
+        // test above would see a direct download if one were made.
+        val (result, directHits) = updateWithTheProxyDown(allowDirect = true)
+
+        assertEquals(1, directHits)
+        assertTrue(result.directBlockedIds.isEmpty())
+        assertEquals(1, result.successCount)
+    }
+
+    @Test
+    fun noBackgroundOrWorkerPathAsksForADirectDownload() {
+        val sources = File("src/main/java")
+        assertTrue(sources.isDirectory, "${sources.absolutePath} is where the unit tests run from")
+        // The periodic worker only hands the subscription to the update service, which updates it with the default.
+        val worker = File(sources, "com/v2ray/ang/handler/SubscriptionUpdater.kt").readText()
+        val service = File(sources, "com/v2ray/ang/service/SubscriptionUpdateService.kt").readText()
+        for ((name, text) in listOf("SubscriptionUpdater" to worker, "SubscriptionUpdateService" to service)) {
+            assertFalse(text.contains("allowDirect"), "$name must not pass allowDirect")
+            assertFalse(text.contains("HttpUtil."), "$name must not download by itself")
+        }
+        assertTrue(service.contains("AngConfigManager.updateConfigViaSub(sub)"))
+        // Only the consent screen, which the user opens and confirms, turns a direct download on.
+        val allowing = sources.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .filter { Regex("""allowDirect\s*=\s*true""").containsMatchIn(it.readText()) }
+            .map { it.name }
+            .toList()
+        assertEquals(listOf("DirectFetchConsentActivity.kt"), allowing)
     }
 
     companion object {

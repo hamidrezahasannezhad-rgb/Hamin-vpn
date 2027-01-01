@@ -856,4 +856,14 @@
     <string name="action_more">更多</string>
     <string name="action_clear">清除</string>
     <string name="connection_connected_tv">已连接</string>
+    <!-- HAMIN SECURITY-01 -->
+    <string name="external_import_title">从链接导入？</string>
+    <string name="external_import_message">其他应用或网页请求 HAMIN VPN 导入：\n\n%1$s\n\n尚未下载或保存任何内容。仅在信任此来源时导入。</string>
+    <string name="external_import_subscriptions">订阅来源：\n%1$s</string>
+    <string name="external_import_profiles">%1$d 个配置，服务器：\n%2$s</string>
+    <string name="external_import_other">完整配置文件</string>
+    <string name="external_import_confirm">导入</string>
+    <string name="direct_fetch_title">不通过 VPN 下载？</string>
+    <string name="direct_fetch_message">这些订阅无法通过 VPN 下载（VPN 可能尚未连接）：\n\n%1$s\n\n直接下载会向这些服务器暴露您的真实 IP 地址，并让您的网络看到您连接的是哪台服务器。仅本次允许直接下载？</string>
+    <string name="direct_fetch_confirm">仅本次直接下载</string>
 </resources>
