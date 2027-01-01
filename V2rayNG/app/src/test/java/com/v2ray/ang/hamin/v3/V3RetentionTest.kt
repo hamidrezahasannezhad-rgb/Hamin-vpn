@@ -35,6 +35,18 @@ class V3RetentionTest {
         }
     }
 
+    @Test fun aBusyRouteDoesNotEvictTheThreeLatestSamplesOfEachAlternative() {
+        val sparse = (1..5).flatMap { id ->
+            (1..4).map { first.copy(profileId = "p$id", observedAtMillis = day + it) }
+        }
+        val busy = (1..300).map { first.copy(profileId = "busy", observedAtMillis = day + 100 + it) }
+        val result = V3ObservationStore.merge(sparse + busy, null, day + 500)
+        for (id in 1..5) {
+            assertEquals(listOf(day + 2, day + 3, day + 4), result.filter { it.profileId == "p$id" }.map { it.observedAtMillis })
+        }
+        assertEquals(V3ObservationStore.MAX_ENTRIES, result.size)
+    }
+
     @Test fun recentBucketsWinUnderPressureAndTiesFavorLatestArrival() {
         val records = listOf(first, first.copy(profileId = "B"), first.copy(profileId = "C"))
         assertEquals(records.takeLast(2), V3ObservationStore.merge(records, null, day, maxEntries = 2))

@@ -9,6 +9,8 @@ import com.v2ray.ang.dto.entities.ServerAffiliationInfo
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.dto.entities.SubscriptionUsageInfo
 import com.v2ray.ang.enums.EConfigType
+import com.v2ray.ang.hamin.v3.select.TestHistory
+import com.v2ray.ang.hamin.v3.select.TestSample
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.LogUtil
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -106,6 +108,35 @@ class SubscriptionIndexTest {
 
     private fun tested(guid: String, delayMillis: Long) {
         affiliationValues[guid] = JsonUtil.toJson(ServerAffiliationInfo(testDelayMillis = delayMillis))
+    }
+
+    @Test
+    fun conditionalSwitchPreservesManualSelectionAndProfilePayloads() {
+        for (id in listOf("old", "trial", "manual")) stored(id, "sub")
+        val original = profileValues.toMap()
+        mainValues["SELECTED_SERVER"] = "old"
+        assertTrue(MmkvManager.selectIfCurrent("old", "trial"))
+        assertTrue(MmkvManager.selectIfCurrent("trial", "old"))
+        MmkvManager.setSelectServer("manual")
+        assertFalse(MmkvManager.selectIfCurrent("trial", "old"))
+        assertFalse(MmkvManager.selectIfCurrent("manual", "deleted"))
+        refusedMainKeys += "SELECTED_SERVER"
+        assertFalse(MmkvManager.selectIfCurrent("manual", "old"))
+        assertEquals("manual", MmkvManager.getSelectServer())
+        assertEquals(original, profileValues)
+        assertTrue(mainWrites.all { it.second })
+    }
+
+    @Test
+    fun storedWorkerResultSurvivesReplayAndNextRoundClear() {
+        val sample = TestSample(33, System.currentTimeMillis() - 100, true)
+        val next = sample.copy(roundId = "next", testId = "second", atMillis = sample.atMillis + 1)
+        for (s in listOf(sample, next, sample)) MmkvManager.encodeServerTestDelayMillis("p1", s)
+        assertEquals(next.atMillis, MmkvManager.decodeServerAffiliationInfo("p1")?.testTimeMillis)
+        MmkvManager.clearAllTestDelayResults(listOf("p1"))
+        val stored = MmkvManager.decodeServerAffiliationInfo("p1")!!
+        assertEquals(0L, stored.testTimeMillis)
+        assertEquals(listOf(sample, next), TestHistory.decode(stored.recentResults))
     }
 
     @Test

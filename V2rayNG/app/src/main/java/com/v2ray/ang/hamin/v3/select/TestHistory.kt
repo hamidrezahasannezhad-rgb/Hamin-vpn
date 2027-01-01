@@ -1,66 +1,70 @@
 package com.v2ray.ang.hamin.v3.select
 
-/**
- * One stored test result of a profile. [delayMillis] > 0 is a success in ms, <= 0 a failure or timeout (the core
- * reports -1 for both). [real] is true for a real delay test through the profile (an HTTP request over the proxy),
- * false for a TCP connect test, which only proves the port answers.
- */
-data class TestSample(val delayMillis: Long, val atMillis: Long, val real: Boolean) {
-    val ok: Boolean get() = delayMillis > 0L
+import java.io.Serializable
+import java.util.UUID
+
+/** Created once by the worker. Storage and IPC must carry the same timestamp and identifiers. */
+data class TestSample(
+    val delayMillis: Long,
+    val atMillis: Long,
+    val real: Boolean,
+    val roundId: String = UUID.randomUUID().toString(),
+    val testId: String = UUID.randomUUID().toString(),
+) : Serializable {
+    val ok: Boolean get() = delayMillis in 1..Int.MAX_VALUE.toLong()
 }
 
-/**
- * HAMIN: a short, bounded history of recent test results per profile, kept beside the last result in the profile's
- * test-result record (ServerAffiliationInfo.recentResults). Compact text: `r|t:delay:epochSeconds` entries joined by
- * `;`, oldest first. Unknown or broken entries are skipped, so an old or a hand-edited record never breaks a read.
- * No address, credential or network name is stored.
- */
+/** Per-profile history. Legacy r/t entries use seconds and have no identity, r2/t2 entries use milliseconds. */
 object TestHistory {
     const val MAX_SAMPLES = 8
-
-    /** Samples older than this are dropped on write and ignored by the scorer (same window as network memory). */
     const val MAX_AGE_MILLIS = 7L * 24 * 3600 * 1000
+    private val id = Regex("[A-Za-z0-9_-]{1,64}")
 
     fun decode(text: String?): List<TestSample> {
         if (text.isNullOrBlank()) return emptyList()
         val out = ArrayList<TestSample>()
         for (part in text.split(';')) {
             val f = part.split(':')
-            if (f.size != 3) continue
-            val real = when (f[0]) {
-                "r" -> true
-                "t" -> false
+            val legacy = when (f[0]) {
+                "r", "t" -> true
+                "r2", "t2" -> false
                 else -> continue
             }
-            val delay = f[1].toLongOrNull() ?: continue
-            val sec = f[2].toLongOrNull() ?: continue
-            if (sec <= 0L) continue
-            out += TestSample(if (delay > 0L) delay else -1L, sec * 1000L, real)
+            if (f.size != (if (legacy) 3 else 5)) continue
+            val delay = f[1].toLongOrNull()?.takeIf { it <= Int.MAX_VALUE } ?: continue
+            val time = f[2].toLongOrNull()?.takeIf { it > 0L } ?: continue
+            if (legacy && time > Long.MAX_VALUE / 1000L) continue
+            val round = f.getOrNull(3).orEmpty()
+            val test = f.getOrNull(4).orEmpty()
+            if (!legacy && (!id.matches(round) || !id.matches(test))) continue
+            val sample = TestSample(
+                if (delay > 0L) delay else -1L, if (legacy) time * 1000L else time, f[0].startsWith('r'), round, test,
+            )
+            if (!duplicate(out, sample)) out += sample
         }
-        return out.sortedBy { it.atMillis }
+        return out.sortedBy { it.atMillis }.takeLast(MAX_SAMPLES)
     }
 
-    fun encode(samples: List<TestSample>): String = samples.joinToString(";") {
-        (if (it.real) "r" else "t") + ":" + (if (it.delayMillis > 0L) it.delayMillis else -1L) + ":" + (it.atMillis / 1000L)
+    fun encode(samples: List<TestSample>): String = samples.takeLast(MAX_SAMPLES).joinToString(";") {
+        val kind = if (it.real) "r" else "t"
+        val delay = if (it.ok) it.delayMillis else -1L
+        if (it.roundId.isEmpty() && it.testId.isEmpty()) {
+            // Keep legacy entries anonymous. They may contribute to scores but cannot qualify a new round.
+            "$kind:$delay:${it.atMillis / 1000L}"
+        } else {
+            "${kind}2:$delay:${it.atMillis}:${it.roundId}:${it.testId}"
+        }
     }
 
-    /** Two results of the same kind and value this close together are one result seen twice (storage and UI). */
-    const val SAME_RESULT_WINDOW_MILLIS = 10_000L
+    private fun duplicate(history: List<TestSample>, sample: TestSample): Boolean =
+        sample.roundId.isNotBlank() && sample.testId.isNotBlank() &&
+            history.any { it.roundId == sample.roundId && it.testId == sample.testId }
 
-    /**
-     * [history] plus [sample], bounded to [MAX_SAMPLES] and [MAX_AGE_MILLIS] (relative to [nowMillis]). A sample that
-     * repeats one already there (same kind and result within [SAME_RESULT_WINDOW_MILLIS]) is not added twice.
-     */
     fun append(history: List<TestSample>, sample: TestSample, nowMillis: Long): List<TestSample> {
-        val normalized = if (sample.delayMillis > 0L) sample else sample.copy(delayMillis = -1L)
-        val duplicate = history.any {
-            it.real == normalized.real && it.delayMillis == normalized.delayMillis &&
-                kotlin.math.abs(it.atMillis - normalized.atMillis) <= SAME_RESULT_WINDOW_MILLIS
-        }
-        return (if (duplicate) history else history + normalized)
-            .filter { nowMillis - it.atMillis <= MAX_AGE_MILLIS }
-            .sortedBy { it.atMillis }
-            .takeLast(MAX_SAMPLES)
+        val recent = history.filter { it.atMillis > 0 && nowMillis - it.atMillis in 0..MAX_AGE_MILLIS }
+        val normalized = if (sample.ok) sample else sample.copy(delayMillis = -1L)
+        val add = sample.atMillis > 0 && nowMillis - sample.atMillis in 0..MAX_AGE_MILLIS && !duplicate(recent, sample)
+        return (if (add) recent + normalized else recent).sortedBy { it.atMillis }.takeLast(MAX_SAMPLES)
     }
 
     fun append(text: String?, sample: TestSample, nowMillis: Long): String = encode(append(decode(text), sample, nowMillis))

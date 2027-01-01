@@ -65,6 +65,32 @@ class V3AutoOptimizerTest {
         }
     }
 
+    @Test fun profileNeedsASecondVerifiedImprovementOnUnchangedPolicy() {
+        val baseline = measured(8, 2, 500)
+        val better = measured(10, 0, 80)
+        val profile = AutoCandidate(TrialVariable.PROFILE, "trial")
+        for (case in listOf("good", "slow", "policy", "missing")) {
+            val storage = FakeActions(RoutingPolicy(true), mapOf("trial" to better))
+            val actions = object : AutoActions by storage {
+                override fun measure(candidate: AutoCandidate): LabMeasurement {
+                    val sample = storage.measure(candidate)
+                    if (storage.measured.size == 1) return sample
+                    return when (case) {
+                        "slow" -> sample.copy(throughputKbps = 100)
+                        "missing" -> LabMeasurement()
+                        "policy" -> sample.also { storage.policy = RoutingPolicy(false) }
+                        else -> sample
+                    }
+                }
+            }
+            val report = finished(AutoOptimizer.run(baseline, listOf(profile), actions))
+            assertEquals(2, storage.measured.size)
+            assertEquals(case == "good", report.records.single().kept)
+            assertEquals(case == "policy", report.records.single().guardRejected)
+            assertEquals(if (case == "good") emptyList() else listOf("trial"), storage.rolledBack)
+        }
+    }
+
     private fun finished(out: AutoOutcome): AutoReport = (out as AutoOutcome.Finished).report
 
     @Test fun keepsImprovementRollsBackRegressionAndReports() {

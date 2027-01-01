@@ -288,7 +288,7 @@ class SubscriptionUpdateService : Service() {
             }
 
             is RealPingEvent.Result -> {
-                MmkvManager.encodeServerTestDelayMillis(event.guid, event.delayMillis, realDelay = true)
+                MmkvManager.encodeServerTestDelayMillis(event.guid, event.sample)
             }
 
             is RealPingEvent.Finish -> {

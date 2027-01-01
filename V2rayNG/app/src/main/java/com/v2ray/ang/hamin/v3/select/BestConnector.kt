@@ -1,11 +1,13 @@
 package com.v2ray.ang.hamin.v3.select
 
+import com.v2ray.ang.dto.ConnectionTestResult
+import com.v2ray.ang.hamin.v3.health.HealthThresholds
 import kotlinx.coroutines.CancellationException
 
 /** Side effects of a "connect best" run, owned by the caller (the view model). Every call is bounded by the caller. */
 interface BestConnectActions {
-    /** Runs one real-delay round over [guids] (bounded concurrency, per-profile timeout) and returns when it ends. */
-    suspend fun testRealDelay(guids: List<String>): Boolean
+    /** Runs one real-delay round over [guids] (bounded concurrency, per-profile timeout) and returns its request ID, or null on failure. */
+    suspend fun testRealDelay(guids: List<String>): String?
 
     /** The candidates of the scope as they stand after the round (history includes the round's results). */
     suspend fun candidatesAfterTest(): List<SelectionCandidate>
@@ -13,8 +15,11 @@ interface BestConnectActions {
     /** Selects [guid] and starts (or restarts) the connection; true when the core reported a successful start. */
     suspend fun connect(guid: String): Boolean
 
-    /** The app's own post-connect check through the running tunnel; true when real data came back. */
-    suspend fun verify(guid: String): Boolean
+    /** One independent check through the running daemon. Only a response for this profile can verify it. */
+    suspend fun verify(guid: String): ConnectionTestResult?
+
+    /** Restore the original selection only if the caller still owns the last attempted profile. */
+    suspend fun restorePrevious()
 
     fun onProgress(step: BestConnectStep) {}
 }
@@ -59,46 +64,77 @@ object BestConnector {
         maxAttempts: Int = BestServerSelector.DEFAULT_MAX_ATTEMPTS,
     ): BestConnectResult {
         if (scope.isEmpty()) return BestConnectResult.Failed(BestConnectFailure.EMPTY_SCOPE, emptyList())
-        val roundStart = nowMillis()
-        val toTest = BestServerSelector.planTests(scope, roundStart, maxTests, preferFavorites)
-        if (toTest.isEmpty()) return BestConnectResult.Failed(BestConnectFailure.EMPTY_SCOPE, emptyList())
-        actions.onProgress(BestConnectStep.Testing(toTest.size))
-        val tested = try {
-            actions.testRealDelay(toTest)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            false
-        }
-        if (!tested) return BestConnectResult.Failed(BestConnectFailure.TEST_FAILED, emptyList())
-        val testedSet = toTest.toHashSet()
-        val after = actions.candidatesAfterTest().filter { it.guid in testedSet }
-        val ranked = BestServerSelector.rank(after, nowMillis(), roundStart, preferFavorites)
-        if (ranked.isEmpty()) return BestConnectResult.Failed(BestConnectFailure.NONE_REACHABLE, emptyList())
+        val unique = scope.filter { it.guid.isNotBlank() }.distinctBy { it.guid }
+        val start = nowMillis()
+        val first = BestServerSelector.planTests(unique, start, maxTests, preferFavorites)
+        if (first.isEmpty()) return BestConnectResult.Failed(BestConnectFailure.EMPTY_SCOPE, emptyList())
         val tried = ArrayList<String>()
-        val attempts = maxAttempts.coerceAtLeast(1)
-        for ((index, candidate) in ranked.take(attempts).withIndex()) {
-            val attempt = index + 1
-            tried += candidate.guid
-            actions.onProgress(BestConnectStep.Connecting(candidate.guid, attempt, minOf(attempts, ranked.size)))
-            val started = try {
-                actions.connect(candidate.guid)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                false
+        val limit = maxAttempts.coerceAtLeast(0)
+        var plan = first
+        var canExpand = first.size < minOf(maxTests, unique.size)
+        var failure = BestConnectFailure.NONE_REACHABLE
+        while (plan.isNotEmpty() && tried.size < limit) {
+            val roundStart = nowMillis()
+            actions.onProgress(BestConnectStep.Testing(plan.size))
+            val round = attempt { actions.testRealDelay(plan) }
+            if (round.isNullOrBlank()) {
+                failure = BestConnectFailure.TEST_FAILED
+                break
             }
-            if (!started) continue
-            actions.onProgress(BestConnectStep.Verifying(candidate.guid, attempt))
-            val verified = try {
-                actions.verify(candidate.guid)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                false
+            val tested = plan.toHashSet()
+            val after = attempt { actions.candidatesAfterTest() }?.filter { it.guid in tested }
+            if (after == null) {
+                failure = BestConnectFailure.TEST_FAILED
+                break
             }
-            if (verified) return BestConnectResult.Connected(candidate, attempt, tried)
+            val ranked = BestServerSelector.rank(after, nowMillis(), roundStart, preferFavorites, roundId = round)
+            val attempts = minOf(limit, tried.size + ranked.size)
+            for (candidate in ranked.take(limit - tried.size)) {
+                tried += candidate.guid
+                actions.onProgress(BestConnectStep.Connecting(candidate.guid, tried.size, attempts))
+                if (attempt { actions.connect(candidate.guid) } != true) continue
+                actions.onProgress(BestConnectStep.Verifying(candidate.guid, tried.size))
+                if (verified(actions, candidate.guid)) return BestConnectResult.Connected(candidate, tried.size, tried)
+            }
+            // Only a shortened round has a remainder. Never exceed either original budget or repeat a test.
+            if (!canExpand || tried.size >= limit) break
+            canExpand = false
+            plan = BestServerSelector.fullPlan(unique.filterNot { it.guid in tested }, start, maxTests - first.size, preferFavorites)
         }
-        return BestConnectResult.Failed(BestConnectFailure.ALL_ATTEMPTS_FAILED, tried)
+        if (tried.isNotEmpty()) {
+            actions.restorePrevious()
+            failure = BestConnectFailure.ALL_ATTEMPTS_FAILED
+        }
+        return BestConnectResult.Failed(failure, tried)
+    }
+
+    /** Allow one transient failure before data arrives, then require a fresh, independent quality check. */
+    private suspend fun verified(actions: BestConnectActions, guid: String): Boolean {
+        var first: ConnectionTestResult? = null
+        repeat(3) {
+            val result = attempt { actions.verify(guid) }
+            if (result == null || result.profileId != guid || result.delayMillis !in 1..Int.MAX_VALUE.toLong() ||
+                (result.ipAddress.isNullOrBlank() && (result.receivedBytes ?: 0L) <= 0L)
+            ) {
+                if (first != null || it == 1) return false
+            } else {
+                val previous = first
+                if (previous != null) {
+                    val weak = HealthThresholds().weakLatencyMillis
+                    return result.delayMillis <= weak ||
+                        (previous.delayMillis <= weak && result.delayMillis <= previous.delayMillis * 2 + 200)
+                }
+                first = result
+            }
+        }
+        return false
+    }
+
+    private suspend fun <T> attempt(action: suspend () -> T): T? = try {
+        action()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
 }

@@ -23,8 +23,7 @@ import com.v2ray.ang.hamin.v3.memory.NetworkObservation
 
 /**
  * One real sample from the Android VPN engine. [bytesUp] and [bytesDown] are real tunnel bytes seen in the sample
- * window (or at least one byte of real tunnel response), so a latency-only success with zero bytes is recognized
- * as a connection without data transfer.
+ * window, excluding active probes. Flat idle counters do not count as successful transfers.
  */
 data class EngineSample(
     val running: Boolean,
@@ -75,6 +74,7 @@ class V3EngineMonitor(
     private var currentIndex = 0
     private var currentProfileId: String? = null
     private var lastRoute: String? = null
+    private var sampledProfile: Pair<String?, Int>? = null
     private var runningSession = false
     private var sessionStartMillis: Long? = null
     private val latencies = ArrayDeque<Int>()
@@ -90,6 +90,7 @@ class V3EngineMonitor(
         currentIndex = 0
         currentProfileId = null
         lastRoute = null
+        sampledProfile = null
         runningSession = false
         sessionStartMillis = null
         latencies.clear()
@@ -104,13 +105,15 @@ class V3EngineMonitor(
     fun currentProfileId(): String? = currentProfileId
 
     fun onSample(sample: EngineSample, candidates: List<String>, nowMillis: Long): MonitorTick {
-        if (lastRoute != null && lastRoute != sample.networkKey) {
+        val identity = sample.profileId to sample.profileVersion
+        if (lastRoute != null && (lastRoute != sample.networkKey || sampledProfile != identity)) {
             // Preserve the IP warning baseline and global attempt budget across network changes.
             failoverState = failoverState.copy(consecutiveFailures = 0)
             flowTracker.reset()
             runningSession = false
         }
         lastRoute = sample.networkKey
+        sampledProfile = identity
         val profileId = sample.profileId ?: currentProfileId
         if (profileId != null) {
             val index = candidates.indexOf(profileId)
@@ -151,7 +154,8 @@ class V3EngineMonitor(
         )
 
         val blocked = assessment.state == HealthState.CONNECTED_NO_DATA && assessment.evidenceSufficient
-        val successes = if (blocked) 0 else sample.successCount.coerceAtLeast(0)
+        val confirmed = flow == FlowState.FLOWING && assessment.evidenceSufficient && !blocked
+        val successes = if (confirmed) sample.successCount.coerceAtLeast(0) else 0
         val failures = if (blocked) samples else sample.failCount.coerceAtLeast(0)
         if (sample.running) {
             if (!runningSession) {
@@ -164,7 +168,7 @@ class V3EngineMonitor(
                 sampleCount = 0
                 disconnectCount = 0
             }
-            sampleCount += 1
+            if (successes + failures > 0) sampleCount += 1
             totalSuccess += successes
             totalFail += failures
             sample.latencyMillis?.takeIf { it >= 0 }?.let {
@@ -206,7 +210,7 @@ class V3EngineMonitor(
         }
 
         // A connection without data transfer is a failover-worthy failure, the same as a disconnect.
-        val healthyForFailover = assessment.state == HealthState.HEALTHY ||
+        val healthyForFailover = !assessment.evidenceSufficient || assessment.state == HealthState.HEALTHY ||
             (assessment.state == HealthState.WEAK && assessment.failedStage == null)
         val decision = FailoverPolicy.onOutcome(
             state = failoverState,
@@ -246,7 +250,7 @@ class V3EngineMonitor(
 
         val observation: NetworkObservation? = if (
             sample.running && !sample.profileId.isNullOrBlank() && sample.networkKey.isNotBlank() && samples > 0 &&
-            (failures > 0 || (flow == FlowState.FLOWING && assessment.evidenceSufficient))
+            (failures > 0 || confirmed)
         ) {
             NetworkObservation(
                 networkKey = sample.networkKey,
@@ -256,9 +260,11 @@ class V3EngineMonitor(
                 successCount = successes,
                 failCount = failures,
                 latencyMillis = sample.latencyMillis?.takeIf { it >= 0 },
-                outageSeconds = sample.outageSeconds.coerceAtLeast(0),
+                outageSeconds = maxOf(sample.outageSeconds, if (failures > 0) {
+                    TransferWindow.seconds(sample.windowMillis ?: 0)
+                } else 0),
                 observedAtMillis = nowMillis,
-                throughputKbps = sample.throughputKbps?.takeIf { !blocked && it >= 0 },
+                throughputKbps = sample.throughputKbps?.takeIf { successes > 0 && flow == FlowState.FLOWING && it >= 0 },
             )
         } else {
             null

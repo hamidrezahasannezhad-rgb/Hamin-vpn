@@ -168,7 +168,23 @@ object AutoOptimizer {
             }
 
             val measured = try {
-                actions.measure(candidate)
+                val first = actions.measure(candidate)
+                // A short burst can make a weak profile appear better. Recheck on a disjoint traffic
+                // window before committing, with the same original baseline and routing policy.
+                if (candidate.variable == TrialVariable.PROFILE &&
+                    LabEngine.decide(currentBaseline, first).action == DecisionAction.KEEP
+                ) {
+                    val followUp = actions.measure(candidate)
+                    if (isRejected(policyBefore, actions.currentPolicy(), candidate.variable)) {
+                        safeRollback(actions, candidate)
+                        records.add(AutoRecord(
+                            candidate, TrialDecision(DecisionAction.ROLLBACK, DecisionReason.CANDIDATE_FAILED, beforeScore, null),
+                            applied = true, kept = false, guardRejected = true,
+                        ))
+                        break
+                    }
+                    followUp
+                } else first
             } catch (e: CancellationException) {
                 safeRollback(actions, candidate)
                 throw e

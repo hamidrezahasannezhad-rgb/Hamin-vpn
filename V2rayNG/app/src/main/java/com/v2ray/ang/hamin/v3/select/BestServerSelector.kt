@@ -3,6 +3,7 @@ package com.v2ray.ang.hamin.v3.select
 import com.v2ray.ang.hamin.v3.health.HealthThresholds
 import com.v2ray.ang.hamin.v3.health.JitterEstimator
 import com.v2ray.ang.hamin.v3.memory.MemoryCandidate
+import com.v2ray.ang.hamin.v3.memory.NetworkMemory
 import kotlin.math.pow
 
 /**
@@ -66,6 +67,7 @@ object BestServerSelector {
     /** Default number of profiles tested in one "connect best" round and of connection attempts. */
     const val DEFAULT_MAX_TESTS = 40
     const val DEFAULT_MAX_ATTEMPTS = 3
+    private const val SHORTLIST_SIZE = 5
 
     /**
      * Score of [c], or null when it is not eligible: no real result newer than [freshSinceMillis], or that result
@@ -76,10 +78,14 @@ object BestServerSelector {
         nowMillis: Long,
         freshSinceMillis: Long,
         thresholds: HealthThresholds = HealthThresholds(),
+        roundId: String? = null,
     ): ScoredCandidate? {
+        if (c.guid.isBlank()) return null
         val recent = c.history.filter { nowMillis - it.atMillis in 0..TestHistory.MAX_AGE_MILLIS }.sortedBy { it.atMillis }
         val real = recent.filter { it.real }
-        val latest = real.lastOrNull() ?: return null
+        val latest = real.lastOrNull {
+            roundId == null || (roundId.isNotBlank() && it.roundId == roundId && it.testId.isNotBlank())
+        } ?: return null
         if (!latest.ok || latest.atMillis < freshSinceMillis) return null
 
         var okWeight = 0.0
@@ -111,7 +117,7 @@ object BestServerSelector {
         if (jitter != null && jitter > thresholds.weakJitterMillis) penalties += WEAK_JITTER_PENALTY
         if (real.size >= 3 && okWeight / allWeight < thresholds.minSuccessRatio) penalties += LOW_SUCCESS_PENALTY
 
-        val memoryPart = c.memory?.let { m ->
+        val memoryPart = c.memory?.takeIf { it.profileId == c.guid && it.score.isFinite() }?.let { m ->
             val bonus = MEMORY_BONUS * (m.score / 100.0).coerceIn(0.0, 1.0) * (if (m.needsRevalidation) 0.5 else 1.0)
             bonus - if (m.slowRealTraffic) SLOW_ROUTE_PENALTY else 0.0
         } ?: 0.0
@@ -138,8 +144,10 @@ object BestServerSelector {
         freshSinceMillis: Long,
         preferFavorites: Boolean = false,
         thresholds: HealthThresholds = HealthThresholds(),
+        roundId: String? = null,
     ): List<ScoredCandidate> = candidates
-        .mapNotNull { score(it, nowMillis, freshSinceMillis, thresholds) }
+        .mapNotNull { score(it, nowMillis, freshSinceMillis, thresholds, roundId) }
+        .distinctBy { it.guid }
         .sortedWith(
             compareBy<ScoredCandidate> { if (preferFavorites) !it.favorite else false }
                 .thenByDescending { it.score }
@@ -159,7 +167,37 @@ object BestServerSelector {
         preferFavorites: Boolean = false,
     ): List<String> {
         if (max <= 0) return emptyList()
-        val unique = candidates.distinctBy { it.guid }
+        val unique = candidates.filter { it.guid.isNotBlank() }.distinctBy { it.guid }
+        // Try a short round only with five independently supported paths in this network/day part.
+        // Never skip an unmeasured favorite when the caller explicitly prioritizes favorites.
+        if (unique.size > SHORTLIST_SIZE && max >= SHORTLIST_SIZE) {
+            val trusted = unique.filter { c ->
+                val m = c.memory ?: return@filter false
+                m.profileId == c.guid && m.score.isFinite() && m.score > 0 && !m.needsRevalidation &&
+                    !m.slowRealTraffic && m.ageMillis in 0..NetworkMemory.FRESH_MILLIS &&
+                    m.samples >= NetworkMemory.MIN_TRANSFERS && m.recentSuccesses >= NetworkMemory.MIN_TRANSFERS &&
+                    (m.effectiveLatencyMillis ?: 0) > 0 && (m.throughputKbps ?: 0) > 0 &&
+                    c.history.lastOrNull { it.real && nowMillis - it.atMillis in 0..NetworkMemory.FRESH_MILLIS }?.ok != false
+            }
+            if (trusted.size >= SHORTLIST_SIZE && (!preferFavorites || trusted.count { it.favorite } == unique.count { it.favorite })) {
+                return trusted.sortedWith(
+                    compareBy<SelectionCandidate> { preferFavorites && !it.favorite }
+                        .thenByDescending { it.memory!!.score }
+                        .thenBy { it.memory!!.effectiveLatencyMillis }
+                        .thenBy { it.guid },
+                ).take(SHORTLIST_SIZE).map { it.guid }
+            }
+        }
+        return fullPlan(unique, nowMillis, max, preferFavorites)
+    }
+
+    /** Original bounded exploration order. Also supplies untested backups if all five fail. */
+    internal fun fullPlan(
+        unique: List<SelectionCandidate>,
+        nowMillis: Long,
+        max: Int,
+        preferFavorites: Boolean,
+    ): List<String> {
         if (unique.size <= max) return unique.map { it.guid }
         val indexed = unique.withIndex().map { (i, c) ->
             val past = score(c, nowMillis, freshSinceMillis = 0L)

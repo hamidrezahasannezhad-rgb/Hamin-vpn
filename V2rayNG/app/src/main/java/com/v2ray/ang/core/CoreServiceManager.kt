@@ -58,6 +58,15 @@ object CoreServiceManager {
     private val mMsgReceive = ReceiveMessageHandler()
     private var currentConfig: ProfileItem? = null
 
+    /** Identity is per native start, even when a settings trial restarts the same GUID. Daemon only. */
+    internal class RunningProfile(val guid: String, val version: Int)
+    @Volatile private var runningProfile: RunningProfile? = null
+
+    internal fun lockdownEnabled(): Boolean = (getService() as? android.net.VpnService)?.isLockdownEnabled == true
+
+    internal fun activeProfile(): RunningProfile? =
+        runningProfile?.takeIf { !isReloading && isRunning() }
+
     /** The Aether core the running configuration depends on, null when it has no Aether outbound. */
     private var currentAether: AetherCore? = null
     private var processFinder: XrayProcessFinder? = null
@@ -377,6 +386,7 @@ object CoreServiceManager {
             else -> {}
         }
 
+        runningProfile = RunningProfile(guid, config.configVersion)
         if (aether != null) {
             announceAetherWarmUp(service, guid, isReload)
         } else if (!isReload) {
@@ -450,6 +460,7 @@ object CoreServiceManager {
      * @return True if the core was stopped successfully, false otherwise.
      */
     fun stopCoreLoop(): Boolean {
+        runningProfile = null
         connectionTestScope.coroutineContext.cancelChildren()
         val service = getService() ?: return false
         // HAMIN: before the core stops, so the session's last traffic is still readable.
@@ -707,7 +718,8 @@ object CoreServiceManager {
      */
     private fun measureV2rayDelay(requestId: String) {
         val service = getService() ?: return
-        if (!isRunning() || isReloading) {
+        val run = activeProfile()
+        if (run == null) {
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_MEASURE_DELAY_CANCEL, "", requestId)
             return
         }
@@ -749,10 +761,11 @@ object CoreServiceManager {
                 errorMessage = errorStr,
                 country = null,
                 ipAddress = null,
+                profileId = run.guid,
             )
             // PattNG: a core that stopped meanwhile gets no IP lookup either; return@withContext alone went on to it.
             val delivered = withContext(Dispatchers.Main.immediate) {
-                if (isRunning()) {
+                if (activeProfile() === run) {
                     MessageHelper.sendMsg2UI(service, AppConfig.MSG_MEASURE_DELAY_RESULT, initialResult, requestId)
                     true
                 } else {
@@ -763,17 +776,19 @@ object CoreServiceManager {
             if (!delivered) return@launch
 
             if (time >= 0) {
+                // Exclude the ping itself. A separate response (or fresh proxied downlink) proves data flow.
+                val before = proxiedTrafficTotals().second
                 val endpoint = SpeedtestManager.getRemoteIPInfo()
-                if (endpoint != null && (endpoint.country != null || endpoint.ipAddress != null)) {
-                    ensureActive()
-                    val fullResult = ConnectionTestResult(
-                        delayMillis = time,
-                        errorMessage = errorStr,
-                        country = endpoint.country,
-                        ipAddress = endpoint.ipAddress,
+                ensureActive()
+                val received = (proxiedTrafficTotals().second - before).coerceAtLeast(0L)
+                if (time > 0 || endpoint?.country != null || endpoint?.ipAddress != null) {
+                    val fullResult = initialResult.copy(
+                        country = endpoint?.country,
+                        ipAddress = endpoint?.ipAddress,
+                        receivedBytes = received,
                     )
                     withContext(Dispatchers.Main.immediate) {
-                        if (isRunning()) {
+                        if (activeProfile() === run) {
                             MessageHelper.sendMsg2UI(service, AppConfig.MSG_MEASURE_DELAY_RESULT, fullResult, requestId)
                         }
                     }

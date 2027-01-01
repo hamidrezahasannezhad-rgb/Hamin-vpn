@@ -13,6 +13,7 @@ import com.v2ray.ang.extension.isNotNullEmpty
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.SpeedtestManager
+import com.v2ray.ang.hamin.v3.select.TestSample
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
@@ -51,6 +52,7 @@ class RealPingWorkerService(
     private val context: Context,
     private val guids: List<String>,
     private val onlyTcp: Boolean = false,
+    roundId: String = "",
     private val onEvent: (RealPingEvent) -> Unit = {}
 ) {
     private val job = SupervisorJob()
@@ -60,6 +62,7 @@ class RealPingWorkerService(
 
     // Names the measurements of this batch in the native core, so that cancel() ends them and no other batch's
     private val batch = UUID.randomUUID().toString()
+    private val round = roundId.ifBlank { batch }
 
     private val runningCount = AtomicInteger(0)
     private val totalCount = AtomicInteger(0)
@@ -72,7 +75,8 @@ class RealPingWorkerService(
                 try {
                     val result = if (onlyTcp) startTcping(guid) else startRealPing(guid)
                     if (scope.isActive) {
-                        onEvent(RealPingEvent.Result(guid, result))
+                        val sample = TestSample(result, System.currentTimeMillis(), real = !onlyTcp, roundId = round)
+                        onEvent(RealPingEvent.Result(guid, sample))
                     }
                 } catch (_: Throwable) {
                     // ignore

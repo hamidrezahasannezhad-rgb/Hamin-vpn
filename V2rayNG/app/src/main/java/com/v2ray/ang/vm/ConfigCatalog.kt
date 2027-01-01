@@ -112,8 +112,7 @@ internal class ConfigCatalog(
     private var active = false
     private var loadJob: Job? = null
     private val pendingLock = Any()
-    private val pending = LinkedHashMap<String, Pair<Long, Long>>()
-    private val pendingKinds = HashMap<String, Boolean>()
+    private val pending = LinkedHashMap<String, List<TestSample>>()
     private var flushJob: Job? = null
     private val loadMutex = Mutex()
 
@@ -193,7 +192,7 @@ internal class ConfigCatalog(
 
     private fun applyPending(entries: List<ConfigEntry>): List<ConfigEntry> {
         if (pending.isEmpty()) return entries
-        return entries.map { e -> pending[e.guid]?.let { (d, t) -> withResult(e, d, t, pendingKinds[e.guid]) } ?: e }
+        return entries.map { e -> pending[e.guid]?.let { withResults(e, it) } ?: e }
     }
 
     /** Marks [guids] as testing, clears their shown result, and starts counting a bulk test. */
@@ -201,9 +200,7 @@ internal class ConfigCatalog(
         val set = guids.toHashSet()
         synchronized(pendingLock) {
             pending.clear()
-            pendingKinds.clear()
         }
-        currentRealKind = !onlyTcp
         _state.update { s ->
             s.copy(
                 entries = s.entries.map { if (it.guid in set && (it.delayMillis != 0L || it.testedAt != 0L)) it.copy(delayMillis = 0L, testedAt = 0L) else it },
@@ -214,11 +211,9 @@ internal class ConfigCatalog(
     }
 
     /** One result reported by the test service; applied in a batch shortly after. */
-    fun onTestResult(guid: String, delayMillis: Long) {
-        val now = System.currentTimeMillis()
+    fun onTestResult(guid: String, sample: TestSample) {
         synchronized(pendingLock) {
-            pending[guid] = delayMillis to now
-            pendingKinds[guid] = currentRealKind
+            pending[guid] = TestHistory.append(pending[guid].orEmpty(), sample, System.currentTimeMillis())
         }
         if (flushJob?.isActive == true) return
         flushJob = scope.launch {
@@ -228,17 +223,13 @@ internal class ConfigCatalog(
     }
 
     private fun flush() {
-        val (batch, kinds) = synchronized(pendingLock) {
-            val copy = LinkedHashMap(pending)
-            val kindCopy = HashMap(pendingKinds)
-            pending.clear()
-            pendingKinds.clear()
-            copy to kindCopy
+        val batch = synchronized(pendingLock) {
+            LinkedHashMap(pending).also { pending.clear() }
         }
         if (batch.isEmpty()) return
         _state.update { s ->
-            val entries = s.entries.map { e -> batch[e.guid]?.let { (d, t) -> withResult(e, d, t, kinds[e.guid]) } ?: e }
-            val ok = batch.values.count { it.first > 0L }
+            val entries = s.entries.map { e -> batch[e.guid]?.let { withResults(e, it) } ?: e }
+            val ok = batch.values.count { it.lastOrNull()?.ok == true }
             val failed = batch.size - ok
             s.copy(
                 entries = entries,
@@ -274,10 +265,6 @@ internal class ConfigCatalog(
         }
     }
 
-    /** Kind of the bulk test in progress: true for real delay, false for TCP. */
-    @Volatile
-    private var currentRealKind = true
-
     companion object {
         private const val FLUSH_MS = 400L
 
@@ -295,13 +282,16 @@ internal class ConfigCatalog(
             }
         }
 
-        /** [e] with a new result; a result of known kind is also added to its in-memory history, as storage does. */
-        internal fun withResult(e: ConfigEntry, delayMillis: Long, testedAt: Long, real: Boolean?): ConfigEntry =
-            e.copy(
-                delayMillis = delayMillis,
-                testedAt = testedAt,
-                history = if (real == null) e.history else TestHistory.append(e.history, TestSample(delayMillis, testedAt, real), testedAt),
+        /** A reload can already contain the very same worker result. Merge by identity, never by ping. */
+        internal fun withResults(e: ConfigEntry, samples: List<TestSample>): ConfigEntry {
+            val last = samples.lastOrNull() ?: return e
+            val now = maxOf(e.testedAt, last.atMillis)
+            return e.copy(
+                delayMillis = if (last.atMillis >= e.testedAt) last.delayMillis else e.delayMillis,
+                testedAt = now,
+                history = samples.fold(e.history) { history, sample -> TestHistory.append(history, sample, now) },
             )
+        }
 
         fun buildEntry(
             guid: String,

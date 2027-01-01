@@ -62,7 +62,7 @@ object V3ObservationStore {
         val day: Long,
     )
 
-    /** Keep a recent real sample per bucket before filling spare slots with the freshest history. */
+    /** Give every bucket one slot before retaining the evidence needed for a short selection round. */
     fun merge(
         stored: List<NetworkObservation>,
         newObservation: NetworkObservation?,
@@ -81,15 +81,23 @@ object V3ObservationStore {
         // A 20-second stream would otherwise evict all other networks within 80 minutes. Keep actual
         // observations, without aggregating/replaying counts or refreshing old timestamps. When there
         // are more buckets than slots, the most recently seen buckets win.
-        val seen = HashSet<Bucket>()
+        val counts = HashMap<Bucket, Int>()
         val retained = BooleanArray(all.size)
         var remaining = maxEntries
+        val depth = IntArray(all.size)
         for (i in all.indices.reversed()) {
             val o = all[i]
             val bucket = Bucket(o.networkKey, o.profileId, o.profileVersion, o.dayPart, o.observedAtMillis / 86_400_000L)
-            if (seen.add(bucket)) {
-                retained[i] = true
-                if (--remaining == 0) break
+            depth[i] = counts.getOrDefault(bucket, 0)
+            counts[bucket] = depth[i] + 1
+        }
+        for (level in 0 until NetworkMemory.MIN_TRANSFERS) {
+            for (i in all.indices.reversed()) {
+                if (remaining == 0) break
+                if (depth[i] == level) {
+                    retained[i] = true
+                    remaining--
+                }
             }
         }
         for (i in all.indices.reversed()) {

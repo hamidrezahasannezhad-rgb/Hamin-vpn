@@ -211,6 +211,14 @@ object MmkvManager {
         }
     }
 
+    /** Automated switches must not overwrite a later manual selection or point at a removed profile. */
+    fun selectIfCurrent(expected: String?, target: String): Boolean = withProfileIndexLock {
+        if (getSelectServer() != expected || target.isBlank() || decodeServerConfig(target) == null) {
+            return@withProfileIndexLock false
+        }
+        target == expected || mainStorage.encode(KEY_SELECTED_SERVER, target)
+    }
+
     /**
      * Encodes the server list for a given subscription.
      * Saves to the subscription's serverList (including default subscription for ungrouped servers).
@@ -574,17 +582,20 @@ object MmkvManager {
      * also added to the bounded test history (TestHistory) that "connect best" scores.
      */
     fun encodeServerTestDelayMillis(guid: String, testResult: Long, realDelay: Boolean? = null) {
-        if (guid.isBlank()) {
-            return
-        }
-        // PattNG: under the lock of the test results, see withTestResultLock; a write the storage refused is logged.
+        val sample = TestSample(testResult, System.currentTimeMillis(), realDelay == true)
+        encodeServerTestDelayMillis(guid, sample, recordHistory = realDelay != null)
+    }
+
+    fun encodeServerTestDelayMillis(guid: String, sample: TestSample, recordHistory: Boolean = true) {
+        if (guid.isBlank()) return
         withTestResultLock {
             val aff = decodeServerAffiliationInfo(guid) ?: ServerAffiliationInfo()
-            val now = System.currentTimeMillis()
-            aff.testDelayMillis = testResult
-            aff.testTimeMillis = now
-            if (realDelay != null) {
-                aff.recentResults = TestHistory.append(aff.recentResults, TestSample(testResult, now, realDelay), now)
+            if (sample.atMillis >= aff.testTimeMillis) {
+                aff.testDelayMillis = sample.delayMillis
+                aff.testTimeMillis = sample.atMillis
+            }
+            if (recordHistory) {
+                aff.recentResults = TestHistory.append(aff.recentResults, sample, System.currentTimeMillis())
             }
             if (!serverAffStorage.encode(guid, JsonUtil.toJson(aff))) {
                 LogUtil.e(TAG, "MmkvManager: the storage refused the test result of profile $guid")

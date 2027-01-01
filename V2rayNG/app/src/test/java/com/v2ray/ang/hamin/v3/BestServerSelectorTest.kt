@@ -1,5 +1,6 @@
 package com.v2ray.ang.hamin.v3
 
+import com.v2ray.ang.dto.ConnectionTestResult
 import com.v2ray.ang.hamin.v3.memory.MemoryCandidate
 import com.v2ray.ang.hamin.v3.select.BestConnectActions
 import com.v2ray.ang.hamin.v3.select.BestConnectFailure
@@ -33,8 +34,7 @@ class BestServerSelectorTest {
         assertEquals(3, decoded.size)
         assertEquals(listOf(true, false, true), decoded.map { it.real })
         assertEquals(listOf(120L, -1L, 90L), decoded.map { it.delayMillis })
-        // Second resolution.
-        assertEquals((now - 1000) / 1000 * 1000, decoded.last().atMillis)
+        assertEquals(samples, decoded)
         assertEquals(1, TestHistory.decode("x:1:2;r:abc:5;r:50:100;garbage;;t:1").size)
         assertTrue(TestHistory.decode(null).isEmpty())
         assertTrue(TestHistory.decode("").isEmpty())
@@ -47,7 +47,8 @@ class BestServerSelectorTest {
         assertEquals(111L, h.last().delayMillis)
         val old = TestHistory.append(listOf(real(100, 8 * 24 * hour)), real(80, 0), now)
         assertEquals(listOf(80L), old.map { it.delayMillis })
-        val dup = TestHistory.append(listOf(real(80, 2000)), real(80, 0), now)
+        val sample = real(80, 2000)
+        val dup = TestHistory.append(listOf(sample), sample.copy(), now)
         assertEquals(1, dup.size)
         val differentKind = TestHistory.append(listOf(real(80, 2000)), tcp(80, 0), now)
         assertEquals(2, differentKind.size)
@@ -168,20 +169,23 @@ class BestServerSelectorTest {
     ) : BestConnectActions {
         var tested: List<String> = emptyList()
         val connected = ArrayList<String>()
-        override suspend fun testRealDelay(guids: List<String>): Boolean {
+        override suspend fun testRealDelay(guids: List<String>): String? {
             tested = guids
-            return testOk
+            return "round".takeIf { testOk }
         }
 
         override suspend fun candidatesAfterTest(): List<SelectionCandidate> =
-            results.map { (g, d) -> SelectionCandidate(g, history = listOf(TestSample(d, clock(), real = true))) }
+            results.map { (g, d) -> SelectionCandidate(g, history = listOf(TestSample(d, clock(), real = true, roundId = "round"))) }
 
         override suspend fun connect(guid: String): Boolean {
             connected += guid
             return guid in connectOk
         }
 
-        override suspend fun verify(guid: String): Boolean = guid in verifyOk
+        override suspend fun verify(guid: String): ConnectionTestResult? =
+            ConnectionTestResult(50, profileId = guid, receivedBytes = 1024).takeIf { guid in verifyOk }
+
+        override suspend fun restorePrevious() = Unit
     }
 
     @Test fun connectsBestAndFallsBackToNextOnFailedCheck() = runTest {

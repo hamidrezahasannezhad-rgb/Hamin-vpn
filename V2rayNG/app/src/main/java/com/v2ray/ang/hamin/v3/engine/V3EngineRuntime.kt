@@ -1,6 +1,9 @@
 package com.v2ray.ang.hamin.v3.engine
 
 import android.content.Context
+import android.os.SystemClock
+import com.v2ray.ang.core.CoreServiceManager
+import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.hamin.v3.auto.AutoCandidate
 import com.v2ray.ang.hamin.v3.auto.AutoOptimizer
@@ -25,6 +28,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Calendar
@@ -65,6 +69,7 @@ object V3EngineRuntime {
     private var lastTotals: Pair<Long, Long>? = null
     private var lastRoute: String? = null
     private var lastSampleAt = 0L
+    private var lastReadAt = 0L
     private var lastExitLookupAt = 0L
     private var lastExitCountry: String? = null
     private var ownRestartUntil = 0L
@@ -93,6 +98,7 @@ object V3EngineRuntime {
             }
             // The running totals only grow, so the base is simply re-read at start.
             lastTotals = AndroidVpnEngine.tunnelTotals()
+            lastReadAt = SystemClock.elapsedRealtime()
             lastSampleAt = now
             ownRestartUntil = 0L
             if (job?.isActive == true) return
@@ -201,19 +207,22 @@ object V3EngineRuntime {
     private suspend fun tick(context: Context, forceExit: Boolean) {
         val now = System.currentTimeMillis()
         val lookupExit = forceExit || now - lastExitLookupAt >= EXIT_LOOKUP_MILLIS
-        val base = synchronized(lock) { lastTotals }
-        val window = if (lastSampleAt > 0L) now - lastSampleAt else null
-        val (sample, totals) = AndroidVpnEngine.sample(context, base, window, lookupExit)
+        val run = CoreServiceManager.activeProfile() ?: return
+        val (base, readAt) = synchronized(lock) { lastTotals to lastReadAt }
+        val (sample, totals) = AndroidVpnEngine.sample(context, base, readAt, lookupExit)
+        currentCoroutineContext().ensureActive()
+        if (run !== CoreServiceManager.activeProfile() || run.guid != MmkvManager.getSelectServer()) return
         val routeAfter = AndroidVpnEngine.networkKeyNow(context)
         val changed = lastRoute != null && lastRoute != sample.networkKey
         lastRoute = routeAfter
         if (lookupExit) lastExitLookupAt = now
         synchronized(lock) {
             if (base != null) {
-                sessionUp += sample.bytesUp ?: 0L
+                sessionUp += (totals.first - base.first).coerceAtLeast(0L)
                 sessionDown += (totals.second - base.second).coerceAtLeast(0L)
             }
             lastTotals = totals
+            lastReadAt = SystemClock.elapsedRealtime()
             lastSampleAt = now
             sample.profileId?.let { sessionProfileId = it }
             if (changed || routeAfter != sample.networkKey) lastExitCountry = null
@@ -245,7 +254,7 @@ object V3EngineRuntime {
                 if (target != null) {
                     val from = sample.profileId.orEmpty()
                     if (auto) {
-                        if (guardedSwitch(context, target, SessionEndReason.FAILOVER)) {
+                        if (guardedSwitch(context, target, SessionEndReason.FAILOVER, from, routeAfter)) {
                             V3Storage.addEvent(V3Event(now, V3EventKind.FAILOVER_SWITCH, from, target, "no_data_or_disconnect"))
                         }
                     } else {
@@ -328,13 +337,19 @@ object V3EngineRuntime {
     }
 
     /** Switches profile only when the routing guard allows it; the switch keeps the session open. */
-    private fun guardedSwitch(context: Context, target: String, reason: SessionEndReason): Boolean {
+    private fun guardedSwitch(
+        context: Context, target: String, reason: SessionEndReason, from: String, route: String? = null,
+    ): Boolean {
+        if (CoreServiceManager.activeProfile()?.guid != from || from == target) return false
+        if (route != null && (!V3Storage.autoEnabled() || route != AndroidVpnEngine.networkKeyNow(context))) return false
         val actions = AndroidEngineAutoActions(context)
         val before = actions.currentPolicy()
         val preview = actions.preview(AutoCandidate(TrialVariable.PROFILE, target)) ?: return false
         if (SecureRoutingGuard.validate(before, preview, ChangeKind.PROFILE) is GuardResult.Rejected) return false
         markOwnRestart(reason)
-        return AndroidVpnEngine.switchProfile(context, target)
+        return AndroidVpnEngine.switchProfile(context, from, target).also { switched ->
+            if (!switched) synchronized(lock) { ownRestartUntil = 0L }
+        }
     }
 
     private fun launchOptimizer(context: Context) {
@@ -411,7 +426,7 @@ object V3EngineRuntime {
             }
             V3Request.UNDO_SWITCH -> if (running && request.argument.isNotBlank() && !busy.get()) {
                 val from = runCatching { com.v2ray.ang.handler.MmkvManager.getSelectServer() }.getOrNull().orEmpty()
-                if (guardedSwitch(context, request.argument, SessionEndReason.UNDO)) {
+                if (guardedSwitch(context, request.argument, SessionEndReason.UNDO, from)) {
                     monitor.reset()
                     V3Storage.addEvent(V3Event(System.currentTimeMillis(), V3EventKind.UNDO, from, request.argument))
                 }

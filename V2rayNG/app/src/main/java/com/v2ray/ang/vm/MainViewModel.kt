@@ -11,6 +11,7 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import com.v2ray.ang.AngApplication
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
+import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.dto.ConnectionTestResult
 import com.v2ray.ang.dto.GroupMapItem
 import com.v2ray.ang.dto.LocateTarget
@@ -25,7 +26,12 @@ import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.extension.matchesPattern
 import com.v2ray.ang.extension.moveItem
 import com.v2ray.ang.handler.AngConfigManager
+import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.hamin.v3.engine.AndroidEngineAutoActions
 import com.v2ray.ang.hamin.v3.engine.AndroidVpnEngine
+import com.v2ray.ang.hamin.v3.routing.ChangeKind
+import com.v2ray.ang.hamin.v3.routing.GuardResult
+import com.v2ray.ang.hamin.v3.routing.SecureRoutingGuard
 import com.v2ray.ang.hamin.v3.memory.MemoryQuery
 import com.v2ray.ang.hamin.v3.memory.NetworkMemory
 import com.v2ray.ang.hamin.v3.select.BestConnectActions
@@ -48,6 +54,7 @@ import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -246,7 +253,10 @@ class MainViewModel(
                 // PattNG: the delay, then the IP lookup, of this request only; a late reply to an older one changes nothing.
                 if (!uiState.value.isRunning || !testRequests.answerCurrent(event.requestId)) return
                 val testedGuid = exitRequestGuid
-                connectionTestResults.tryEmit(testedGuid to event.result)
+                // The daemon first answers with latency only. Wait for the data check of this exact request.
+                if (event.result.delayMillis <= 0 || event.result.receivedBytes != null) {
+                    bestVerification?.takeIf { it.first == event.requestId }?.second?.complete(event.result)
+                }
                 _uiState.update {
                     if (!it.isRunning || it.selectedGuid != testedGuid) return@update it
                     it.copy(
@@ -259,7 +269,8 @@ class MainViewModel(
 
             is MainServiceEvent.MeasureConfigSuccess -> {
                 val request = testRequests.bulk?.takeIf { it.id == event.requestId } ?: return
-                catalog.onTestResult(event.result.guid, event.result.delayMillis)
+                if (event.result.sample.roundId != request.id) return
+                catalog.onTestResult(event.result.guid, event.result.sample)
                 queueTestResult(event.result, request)
             }
 
@@ -283,7 +294,7 @@ class MainViewModel(
             is MainServiceEvent.MeasureDelayCancelled -> {
                 // PattNG: a test cancelled before its delay came in ends; a cancelled IP lookup leaves the delay shown.
                 if (testRequests.completeCurrent(event.requestId)) {
-                    connectionTestResults.tryEmit(exitRequestGuid to ConnectionTestResult(-1L))
+                    bestVerification?.takeIf { it.first == event.requestId }?.second?.complete(null)
                     resetTestStatus()
                 }
             }
@@ -968,6 +979,7 @@ class MainViewModel(
     }
 
     fun updateSelectedGuid(guid: String) {
+        if (bestConnectJob?.isActive == true) cancelBestConnect()
         setSelectServer(guid)
         applySelectedGuid(guid)
     }
@@ -1171,9 +1183,9 @@ class MainViewModel(
     }
 
     private fun onTestsFinished(requestId: String, cancelled: Boolean = false) {
-        bestTestRound?.let { (id, done) -> if (id == requestId) done.complete(!cancelled) }
         if (testRequests.completeBulk(requestId) == null) return
         catalog.onTestsEnded()
+        bestTestRound?.let { (id, done) -> if (id == requestId) done.complete(!cancelled) }
         // The service may have saved results that the UI hasn't flushed yet.
         if (cancelled) cancelPendingTestResults()
         resetTestStatus()
@@ -1289,11 +1301,11 @@ class MainViewModel(
     val bestConnectState: StateFlow<BestConnectUiState?> = _bestConnect.asStateFlow()
 
     /** Actions the screen hands to the Activity (select, start): only the Activity can ask for the VPN permission. */
-    private val connectCommandChannel = Channel<MainAction>(Channel.BUFFERED)
+    private val connectCommandChannel = Channel<MainAction>(Channel.RENDEZVOUS)
     val connectCommands: Flow<MainAction> = connectCommandChannel.receiveAsFlow()
 
     private val startOutcomes = MutableSharedFlow<Boolean>(extraBufferCapacity = 8)
-    private val connectionTestResults = MutableSharedFlow<Pair<String?, ConnectionTestResult>>(extraBufferCapacity = 8)
+    private var bestVerification: Pair<String, CompletableDeferred<ConnectionTestResult?>>? = null
     private var bestTestRound: Pair<String, CompletableDeferred<Boolean>>? = null
     private var bestConnectJob: Job? = null
 
@@ -1309,11 +1321,18 @@ class MainViewModel(
         bestConnectJob?.cancel()
         bestConnectJob = viewModelScope.launch {
             val entries = catalog.state.value.entries.filter { it.guid in scopeSet }
-            val memory = withContext(ioDispatcher) { networkMemoryFor(entries) }
+            val original = uiState.value
+            val (network, policy) = withContext(ioDispatcher) {
+                AndroidVpnEngine.selectionNetworkKey(app) to AndroidEngineAutoActions.readRoutingPolicy()
+            }
+            val memory = withContext(ioDispatcher) { networkMemoryFor(entries, network) }
             val candidates = entries.map { SelectionCandidate(it.guid, it.favorite, it.history, memory[it.guid]) }
             val actions = object : BestConnectActions {
-                override suspend fun testRealDelay(guids: List<String>): Boolean {
-                    val requestId = testServers(guids, onlyTcp = false) ?: return false
+                private var owned = original.selectedGuid
+                private var checked = false
+
+                override suspend fun testRealDelay(guids: List<String>): String? {
+                    val requestId = testServers(guids, onlyTcp = false) ?: return null
                     val done = CompletableDeferred<Boolean>()
                     bestTestRound = requestId to done
                     try {
@@ -1321,44 +1340,83 @@ class MainViewModel(
                         if (finished == null) {
                             // Out of time: stop the round and rank what came in.
                             cancelAllPing()
-                            return catalog.state.value.entries.any { it.guid in guids && it.delayMillis != 0L }
+                            return requestId.takeIf {
+                                catalog.state.value.entries.any { e -> e.guid in guids && e.history.any { it.roundId == requestId } }
+                            }
                         }
-                        return finished
+                        return requestId.takeIf { finished }
                     } finally {
                         bestTestRound = null
                     }
                 }
 
                 override suspend fun candidatesAfterTest(): List<SelectionCandidate> {
-                    delay(BEST_RESULT_SETTLE_MS) // the catalog applies results in short batches
-                    return catalog.state.value.entries.filter { it.guid in scopeSet }
-                        .map { SelectionCandidate(it.guid, it.favorite, it.history, memory[it.guid]) }
-                }
-
-                override suspend fun connect(guid: String): Boolean {
-                    val state = uiState.value
-                    if (state.isRunning && state.selectedGuid == guid) return true
-                    val outcome = CompletableDeferred<Boolean>()
-                    val watcher = launch { outcome.complete(startOutcomes.first()) }
-                    if (state.selectedGuid != guid) connectCommandChannel.send(MainAction.SelectServer(guid))
-                    if (!state.isRunning) connectCommandChannel.send(MainAction.ToggleService)
-                    val started = withTimeoutOrNull(BEST_START_TIMEOUT_MS) { outcome.await() } ?: false
-                    watcher.cancel()
-                    return started && uiState.value.isRunning
-                }
-
-                override suspend fun verify(guid: String): Boolean {
-                    repeat(BEST_VERIFY_TRIES) { attempt ->
-                        if (attempt > 0) delay(BEST_VERIFY_RETRY_MS)
-                        if (!uiState.value.isRunning || uiState.value.selectedGuid != guid) return false
-                        val result = CompletableDeferred<ConnectionTestResult>()
-                        val watcher = launch { result.complete(connectionTestResults.first { it.first == guid }.second) }
-                        testCurrentServerRealPing()
-                        val r = withTimeoutOrNull(BEST_VERIFY_TIMEOUT_MS) { result.await() }
-                        watcher.cancel()
-                        if (r != null && r.delayMillis > 0L) return true
+                    // onTestsEnded has flushed the catalog synchronously. A handover invalidates this ranking.
+                    val current = catalog.state.value.entries.filter { it.guid in scopeSet }
+                    return withContext(ioDispatcher) {
+                        if (network != AndroidVpnEngine.selectionNetworkKey(app)) return@withContext emptyList()
+                        val refreshed = networkMemoryFor(current, network)
+                        current.map { SelectionCandidate(it.guid, it.favorite, it.history, refreshed[it.guid]) }
                     }
-                    return false
+                }
+
+                override suspend fun connect(guid: String): Boolean = select(guid, startIfStopped = true)
+
+                private suspend fun select(guid: String, startIfStopped: Boolean): Boolean {
+                    val previous = owned
+                    if (uiState.value.selectedGuid != previous) return false
+                    val accepted = withContext(ioDispatcher) {
+                        val current = AndroidEngineAutoActions.readRoutingPolicy()
+                        SecureRoutingGuard.validate(policy, current, ChangeKind.PROFILE) == GuardResult.Allowed &&
+                            MmkvManager.selectIfCurrent(previous, guid)
+                    }
+                    if (!accepted || uiState.value.selectedGuid != previous) return false
+                    owned = guid
+                    checked = false
+                    applySelectedGuid(guid)
+                    val running = uiState.value.isRunning
+                    if (running && previous == guid) return true
+                    if (!running && !startIfStopped) return false
+                    val outcome = CompletableDeferred<Boolean>()
+                    val watcher = launch(start = CoroutineStart.UNDISPATCHED) { outcome.complete(startOutcomes.first()) }
+                    return try {
+                        withTimeoutOrNull(BEST_START_TIMEOUT_MS) {
+                            if (running) LauncherManager.restartService(app)
+                            else connectCommandChannel.send(MainAction.ToggleService)
+                            outcome.await() && uiState.value.isRunning && uiState.value.selectedGuid == guid
+                        } == true
+                    } finally {
+                        watcher.cancel()
+                    }
+                }
+
+                override suspend fun restorePrevious() {
+                    val previous = original.selectedGuid ?: return
+                    if (previous != owned) select(previous, startIfStopped = original.isRunning)
+                }
+
+                override suspend fun verify(guid: String): ConnectionTestResult? {
+                    if (checked) delay(BEST_VERIFY_RETRY_MS)
+                    checked = true
+                    if (!uiState.value.isRunning || uiState.value.selectedGuid != guid) return null
+                    val result = CompletableDeferred<ConnectionTestResult?>()
+                    val id = testRequests.beginCurrent()
+                    exitRequestGuid = guid
+                    bestVerification = id to result
+                    return try {
+                        testCurrentServerRealPingService(id)
+                        val reply = withTimeoutOrNull(BEST_VERIFY_TIMEOUT_MS) { result.await() }
+                        reply?.takeIf {
+                            uiState.value.isRunning && uiState.value.selectedGuid == guid && withContext(ioDispatcher) {
+                                val route = AndroidVpnEngine.selectionNetworkKey(app)
+                                getSelectServer() == guid && AndroidEngineAutoActions.readRoutingPolicy() == policy &&
+                                    (network.isBlank() || route.isBlank() || network == route)
+                            }
+                        }
+                    } finally {
+                        bestVerification = null
+                        if (testRequests.completeCurrent(id)) resetTestStatus()
+                    }
                 }
 
                 override fun onProgress(step: BestConnectStep) {
@@ -1420,14 +1478,14 @@ class MainViewModel(
     }
 
     /** Network memory (real traffic on this network and day part) for [entries]; empty when it has nothing or fails. */
-    private fun networkMemoryFor(entries: List<ConfigEntry>): Map<String, com.v2ray.ang.hamin.v3.memory.MemoryCandidate> =
+    private fun networkMemoryFor(entries: List<ConfigEntry>, network: String): Map<String, com.v2ray.ang.hamin.v3.memory.MemoryCandidate> =
         runCatching {
             val now = System.currentTimeMillis()
             val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
             val versions = entries.associate { it.guid to it.profile.configVersion }
             NetworkMemory.rank(
                 AndroidVpnEngine.loadObservations(),
-                MemoryQuery(AndroidVpnEngine.networkKeyNow(app), NetworkMemory.dayPart(hour), versions, now),
+                MemoryQuery(network, NetworkMemory.dayPart(hour), versions, now),
             ).associateBy { it.profileId }
         }.getOrDefault(emptyMap())
 
@@ -1573,9 +1631,7 @@ class MainViewModel(
 
         // HAMIN connect best: bounds of each step.
         private const val BEST_TEST_TIMEOUT_MS = 120_000L
-        private const val BEST_RESULT_SETTLE_MS = 600L
         private const val BEST_START_TIMEOUT_MS = 45_000L
-        private const val BEST_VERIFY_TRIES = 2
         private const val BEST_VERIFY_TIMEOUT_MS = 15_000L
         private const val BEST_VERIFY_RETRY_MS = 1_500L
 

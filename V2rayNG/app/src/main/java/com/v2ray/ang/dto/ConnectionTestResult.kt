@@ -8,4 +8,7 @@ data class ConnectionTestResult(
     val errorMessage: String = "",
     val country: String? = null,
     val ipAddress: String? = null,
+    /** Daemon identity and bytes received *after* the delay probe, during the tunneled data check. */
+    val profileId: String? = null,
+    val receivedBytes: Long? = null,
 ) : Serializable

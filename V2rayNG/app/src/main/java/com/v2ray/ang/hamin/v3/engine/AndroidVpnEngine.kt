@@ -2,8 +2,11 @@ package com.v2ray.ang.hamin.v3.engine
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
@@ -18,6 +21,8 @@ import com.v2ray.ang.hamin.v3.memory.NetworkMemory
 import com.v2ray.ang.hamin.v3.memory.NetworkObservation
 import com.v2ray.ang.service.RealPingWorkerService
 import com.v2ray.ang.util.LogUtil
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -71,7 +76,7 @@ object AndroidVpnEngine {
                         if (cont.isActive) {
                             when (event) {
                                 is RealPingEvent.Result -> if (event.guid == guid) {
-                                    val delayMs = event.delayMillis
+                                    val delayMs = event.sample.delayMillis
                                     cont.resume(if (delayMs > 0L) delayMs.toInt() else null)
                                 }
                                 is RealPingEvent.Finish -> cont.resume(null)
@@ -90,21 +95,21 @@ object AndroidVpnEngine {
 
     /**
      * One real sample. [lastTotals] is the (up, down) total from the previous sample of this session, or null at its
-     * start; the deltas cover [windowMillis]. The exit IP is looked up through the tunnel only when [lookupExit] is
+     * start; [lastReadAt] is the monotonic time of that snapshot. The exit IP is looked up through the tunnel only when [lookupExit] is
      * true, so the sampling loop does not hit the IP service every tick.
      */
     suspend fun sample(
         context: Context,
         lastTotals: Pair<Long, Long>?,
-        windowMillis: Long?,
+        lastReadAt: Long?,
         lookupExit: Boolean,
     ): Pair<EngineSample, Pair<Long, Long>> = coroutineScope {
-        val guid = runCatching { MmkvManager.getSelectServer() }.getOrNull()
-        val config = guid?.let { runCatching { MmkvManager.decodeServerConfig(it) }.getOrNull() }
-        val version = config?.configVersion ?: 1
+        val run = CoreServiceManager.activeProfile()
+        val guid = run?.guid
+        val version = run?.version ?: 1
         val networkKey = networkKey(context)
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        if (!isRunning()) {
+        if (run == null) {
             return@coroutineScope EngineSample(
                 running = false,
                 profileId = guid,
@@ -114,6 +119,9 @@ object AndroidVpnEngine {
             ) to (lastTotals ?: (0L to 0L))
         }
 
+        // Read passive traffic before issuing probes. Their own responses must not conceal a stalled user request.
+        val passive = tunnelTotals()
+        val windowMillis = lastReadAt?.let { SystemClock.elapsedRealtime() - it }
         val latencyDeferred = async { measureRunningLatency() }
         val dnsDeferred = async { checkDns() }
         val exitDeferred = if (lookupExit) {
@@ -125,17 +133,11 @@ object AndroidVpnEngine {
         val dns = dnsDeferred.await()
         val exitInfo = exitDeferred?.await()
         val totals = tunnelTotals()
-        val up = if (lastTotals == null) null else (totals.first - lastTotals.first).coerceAtLeast(0L)
-        var down = if (lastTotals == null) null else (totals.second - lastTotals.second).coerceAtLeast(0L)
-        // A real tunneled exit-IP response is also proof of data flow.
-        if (exitInfo != null && !exitInfo.ipAddress.isNullOrBlank() && (down == null || down == 0L)) {
-            down = 1L
-        }
-        val kbps = if (up != null && down != null && windowMillis != null && windowMillis > 0L && up + down > 0L) {
-            (((up + down) * 8L) / windowMillis).toInt().coerceAtLeast(0)
-        } else {
-            null
-        }
+        val valid = lastTotals != null && passive.first >= lastTotals.first && passive.second >= lastTotals.second
+        val up = lastTotals?.takeIf { valid }?.let { passive.first - it.first }
+        val down = lastTotals?.takeIf { valid }?.let { passive.second - it.second }
+        // Very short startup windows distort throughput and cannot establish a warm history.
+        val kbps = windowMillis?.takeIf { it >= 1000L }?.let { TransferWindow.downloadKbps(down ?: 0, it) }
         val success = if (latency != null) 1 else 0
         EngineSample(
             running = true,
@@ -224,14 +226,15 @@ object AndroidVpnEngine {
     }
 
     /** Switches the selected profile and restarts the running core, as the app's own restart path does. */
-    fun switchProfile(context: Context, targetGuid: String): Boolean {
+    fun switchProfile(context: Context, expected: String, targetGuid: String): Boolean {
         if (targetGuid.isBlank()) return false
         return try {
-            MmkvManager.setSelectServer(targetGuid)
+            if (!MmkvManager.selectIfCurrent(expected, targetGuid)) return false
             LauncherManager.restartService(context.applicationContext)
             true
         } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "V3Engine: profile switch failed", e)
+            MmkvManager.selectIfCurrent(targetGuid, expected)
+            LogUtil.e(AppConfig.TAG, "V3Engine: profile switch from $expected failed", e)
             false
         }
     }
@@ -242,16 +245,52 @@ object AndroidVpnEngine {
         }
     }
 
-    private fun networkKey(context: Context): String = try {
-        resolveNetworkKey(context)
-    } catch (e: RuntimeException) {
-        LogUtil.w(AppConfig.TAG, "V3: network identity unavailable", e)
-        ""
+    /** Match NetworkMonitor's upstream request without initializing the native daemon in the app process.
+     * Only read capabilities. Never bind the process or a socket to the underlying network. */
+    suspend fun selectionNetworkKey(context: Context): String {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return ""
+        return try {
+            val active = cm.activeNetwork ?: return ""
+            val caps = cm.getNetworkCapabilities(active) ?: return ""
+            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return resolveNetworkKey(context, cm, active)
+            val result = CompletableDeferred<Network>()
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    result.complete(network)
+                }
+            }
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                .build()
+            cm.requestNetwork(request, callback)
+            try {
+                val upstream = withTimeoutOrNull(1_500L) { result.await() } ?: return ""
+                resolveNetworkKey(context, cm, upstream)
+            } finally {
+                cm.unregisterNetworkCallback(callback)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RuntimeException) {
+            LogUtil.w(AppConfig.TAG, "V3: selection network unavailable", e)
+            ""
+        }
     }
 
-    private fun resolveNetworkKey(context: Context): String {
-        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return ""
-        val network = CoreServiceManager.measuredUpstream() ?: cm.activeNetwork ?: return ""
+    private fun networkKey(context: Context): String {
+        return try {
+            val cm = context.getSystemService(ConnectivityManager::class.java) ?: return ""
+            val network = CoreServiceManager.measuredUpstream() ?: cm.activeNetwork ?: return ""
+            resolveNetworkKey(context, cm, network)
+        } catch (e: RuntimeException) {
+            LogUtil.w(AppConfig.TAG, "V3: network identity unavailable", e)
+            ""
+        }
+    }
+
+    private fun resolveNetworkKey(context: Context, cm: ConnectivityManager, network: Network): String {
         val caps = cm.getNetworkCapabilities(network) ?: return ""
         if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
             caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
